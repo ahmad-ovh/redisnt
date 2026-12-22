@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  accent-color: #06b6d4;
+  scrollbar-color: #475569 #0f172a;
+}
+
+::selection {
+  background-color: #0891b2;
+  color: #f8fafc;
+}
+
+/* Native <dialog> scroll containment per Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
