@@ -386,17 +386,34 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         await sleep(250);
       }
 
-      // Put worker in Creative mode & teleport to room spawn if far away
+      // Put worker in Creative mode & enable flight before teleporting so bots never fall
+      // into empty airspace when entering a brand-new unbuilt warehouse region!
       bot.chat(`/gamemode creative ${w.username}`);
-      await sleep(150);
+      await sleep(180);
 
       const curPos = bot.entity?.position;
       if (
         !curPos ||
-        dist3({ x: curPos.x, y: curPos.y, z: curPos.z }, spawnTarget) > 20
+        dist3({ x: curPos.x, y: curPos.y, z: curPos.z }, spawnTarget) > 16
       ) {
-        bot.chat(`/tp ${w.username} ${spawnTarget.x} ${spawnTarget.y} ${spawnTarget.z}`);
-        await sleep(350);
+        try {
+          bot.creative.startFlying();
+        } catch {
+          // ignore
+        }
+        bot.chat(`/tp ${w.username} ${spawnTarget.x} ${spawnTarget.y + 0.5} ${spawnTarget.z}`);
+        await sleep(320);
+        try {
+          // Only drop out of flight if solid floor already exists directly underneath
+          const below = bot.blockAt(new Vec3(Math.floor(spawnTarget.x), Math.floor(spawnTarget.y) - 1, Math.floor(spawnTarget.z)));
+          if (below && below.name !== 'air' && below.name !== 'cave_air' && below.name !== 'void_air') {
+            bot.creative.stopFlying();
+          } else {
+            bot.creative.startFlying();
+          }
+        } catch {
+          // ignore
+        }
       }
 
       if (bot.entity) {
@@ -585,9 +602,42 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
   }
 
   /**
+   * Smoothly glides a Creative-mode worker in flight to `(x, y, z)` without falling
+   * or teleporting — used during Stage 1 (floor construction) and vertical recovery.
+   */
+  private async flyWorkerTo(worker: PooledWorker, target: SharedVec3): Promise<void> {
+    const bot = worker.bot;
+    if (!bot || !bot.entity) return;
+
+    worker.status = 'moving';
+    this.broadcastWorker(worker);
+
+    try {
+      bot.creative.startFlying();
+      await Promise.race([
+        bot.creative.flyTo(new Vec3(target.x, target.y, target.z)),
+        sleep(3500)
+      ]);
+    } catch {
+      // ignore interrupted creative flight
+    }
+
+    if (bot.entity) {
+      worker.pos = {
+        x: Number(bot.entity.position.x.toFixed(3)),
+        y: Number(bot.entity.position.y.toFixed(3)),
+        z: Number(bot.entity.position.z.toFixed(3))
+      };
+      worker.yaw = bot.entity.yaw;
+      this.broadcastWorker(worker);
+    }
+  }
+
+  /**
    * Walks a worker physically across the warehouse floor from A to B using real
    * Minecraft WASD steering (`forward` + `sprint` + `look`) along our collision-free
-   * A* floor waypoints. NEVER teleports inside the room and avoids peer collisions!
+   * A* floor waypoints. NEVER teleports inside the room, stays safely inside room bounds,
+   * and recovers via Creative flight if ever below floor height.
    */
   private async moveWorkerTo(
     worker: PooledWorker,
@@ -603,22 +653,50 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
       worker.idleReturnTimer = null;
     }
 
+    // Clamp target safely inside the solid floor (well clear of the open South rim!)
+    const safeTarget: SharedVec3 = blueprint
+      ? {
+          x: Math.max(blueprint.origin.x + 1, Math.min(blueprint.origin.x + blueprint.width - 2, Math.floor(target.x))),
+          y: target.y,
+          z: Math.max(blueprint.origin.z + 1, Math.min(blueprint.origin.z + blueprint.depth - 3, Math.floor(target.z)))
+        }
+      : target;
+
     const start = Date.now();
-    const targetCenter = new Vec3(target.x + 0.5, target.y, target.z + 0.5);
+    const targetCenter = new Vec3(safeTarget.x + 0.5, safeTarget.y, safeTarget.z + 0.5);
     const flatDist = (a: { x: number; z: number }, b: { x: number; z: number }) =>
       Math.hypot(a.x - b.x, a.z - b.z);
 
-    if (flatDist(bot.entity.position, targetCenter) <= reachTolerance) {
+    // Anti-fall recovery: if somehow below floor height, fly smoothly back up onto the floor!
+    if (bot.entity.position.y < safeTarget.y - 0.8) {
+      await this.flyWorkerTo(worker, {
+        x: safeTarget.x + 0.5,
+        y: safeTarget.y + 0.4,
+        z: safeTarget.z + 0.5
+      });
+    }
+
+    if (flatDist(bot.entity.position, targetCenter) <= reachTolerance && bot.entity.position.y >= safeTarget.y - 0.5) {
+      try {
+        bot.creative.stopFlying();
+      } catch {
+        // ignore
+      }
       return Date.now() - start;
     }
 
     worker.status = 'moving';
-    worker.reservedTile = { x: Math.floor(target.x), z: Math.floor(target.z) };
+    worker.reservedTile = { x: Math.floor(safeTarget.x), z: Math.floor(safeTarget.z) };
     this.broadcastWorker(worker);
 
-    // Ensure bot is grounded (not hovering in Creative flight) so walking physics run cleanly
+    // Ensure bot is grounded on the solid floor before walking
     try {
-      bot.creative.stopFlying();
+      const below = bot.blockAt(
+        new Vec3(Math.floor(bot.entity.position.x), Math.floor(safeTarget.y) - 1, Math.floor(bot.entity.position.z))
+      );
+      if (below && below.name !== 'air' && below.name !== 'cave_air' && below.name !== 'void_air') {
+        bot.creative.stopFlying();
+      }
     } catch {
       // ignore
     }
@@ -638,9 +716,9 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
             y: bot.entity.position.y,
             z: bot.entity.position.z
           },
-          target
+          safeTarget
         )
-      : [{ x: Math.floor(target.x), z: Math.floor(target.z) }];
+      : [{ x: Math.floor(safeTarget.x), z: Math.floor(safeTarget.z) }];
 
     const maxWalkDeadline = Date.now() + 12_000;
 
@@ -654,13 +732,26 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
 
         while (Date.now() < wpDeadline && bot.entity) {
           const pos = bot.entity.position;
+
+          // Mid-walk anti-fall guardrail: never let a bot drop off the edge
+          if (pos.y < safeTarget.y - 0.8) {
+            bot.clearControlStates();
+            await this.flyWorkerTo(worker, { x: wpTarget.x, y: safeTarget.y + 0.4, z: wpTarget.z });
+            try {
+              bot.creative.stopFlying();
+            } catch {
+              // ignore
+            }
+            continue;
+          }
+
           let dx = wpTarget.x - pos.x;
           let dz = wpTarget.z - pos.z;
           const dist = Math.hypot(dx, dz);
 
           if (dist <= tol) break;
 
-          // Real-time soft peer separation ONLY while cruising en route (never push away from own final chest tile!)
+          // Real-time soft peer separation ONLY while cruising en route
           if (dist > 1.8) {
             for (const peer of this.workers) {
               if (
@@ -682,16 +773,18 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
             }
           }
 
-          // Compute exact Mineflayer yaw facing (dx, dz): yaw = atan2(-dx, -dz)
+          // Keep steering away from the open South edge
+          if (blueprint && pos.z > blueprint.origin.z + blueprint.depth - 2.3 && dz > 0) {
+            dz = Math.min(dz, -0.35);
+          }
+
           const desiredYaw = Math.atan2(-dx, -dz);
           await bot.look(desiredYaw, 0, true);
 
           bot.setControlState('forward', true);
           bot.setControlState('sprint', dist > 1.35);
           bot.setControlState('sneak', false);
-
-          // If standing on a lower block (e.g. y < target.y), step up cleanly
-          bot.setControlState('jump', pos.y < target.y - 0.15);
+          bot.setControlState('jump', pos.y < safeTarget.y - 0.15);
 
           await sleep(45);
         }
@@ -700,7 +793,6 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
       bot.clearControlStates();
     }
 
-    // Allow 1 physics tick for sprint momentum to settle cleanly before opening chests
     await sleep(75);
 
     if (bot.entity) {
@@ -825,156 +917,191 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     leadBot.chat(
       `/fill ${origin.x} ${origin.y} ${origin.z} ${origin.x + width - 1} ${origin.y + height + 1} ${origin.z + depth - 1} minecraft:air`
     );
-    await sleep(350);
+    await sleep(300);
 
-    // Position all 3 workers inside the work zone (only teleport if spawning from afar)
+    // Enable Creative flight on all 3 workers BEFORE laying the floor so NOBODY falls into thin air!
     await Promise.all(
       workers.map(async (w, idx) => {
         const sp = blueprint.workerSpawns[idx % blueprint.workerSpawns.length];
         w.status = 'building';
-        w.currentTask = 'Constructing database warehouse';
-        if (!w.bot?.entity || dist3(w.pos, sp) > 18) {
-          w.bot!.chat(`/tp ${w.username} ${sp.x} ${sp.y} ${sp.z}`);
+        w.currentTask = 'Laying warehouse foundation';
+        try {
+          w.bot!.creative.startFlying();
+        } catch {
+          // ignore
+        }
+        if (!w.bot?.entity || dist3(w.pos, sp) > 12 || w.pos.y < origin.y) {
+          w.bot!.chat(`/tp ${w.username} ${sp.x} ${origin.y + 1.6} ${sp.z}`);
         }
         this.broadcastWorker(w);
       })
     );
-    await sleep(250);
+    await sleep(300);
 
-    // Sort blocks bottom-up (floor -> walls -> trim/lights -> containers) so structure rises visibly
-    const ordered = [...blocks].sort((a, b) => {
-      if (a.role === 'container' && b.role !== 'container') return 1;
-      if (a.role !== 'container' && b.role === 'container') return -1;
-      if (a.pos.y !== b.pos.y) return a.pos.y - b.pos.y;
-      if (a.pos.z !== b.pos.z) return a.pos.z - b.pos.z;
-      return a.pos.x - b.pos.x;
-    });
+    // Split construction cleanly into 2 stages:
+    // Stage 1: Entire solid floor (y === origin.y) laid while Creative-flying overhead (zero falling!)
+    // Stage 2: Touch down on the finished solid floor & physically WALK to build walls + containers!
+    const floorBlocks = blocks
+      .filter((b) => b.pos.y === origin.y)
+      .sort((a, b) => (a.pos.z !== b.pos.z ? a.pos.z - b.pos.z : a.pos.x - b.pos.x));
 
-    const total = ordered.length;
+    const upperBlocks = blocks
+      .filter((b) => b.pos.y > origin.y)
+      .sort((a, b) => {
+        if (a.role === 'container' && b.role !== 'container') return 1;
+        if (a.role !== 'container' && b.role === 'container') return -1;
+        if (a.pos.y !== b.pos.y) return a.pos.y - b.pos.y;
+        if (a.pos.z !== b.pos.z) return a.pos.z - b.pos.z;
+        return a.pos.x - b.pos.x;
+      });
+
+    const total = floorBlocks.length + upperBlocks.length;
     let placedCount = 0;
-
-    // Partition blocks across the 3 workers by X-column strips so they work side-by-side in parallel!
-    const slices: (typeof ordered)[] = workers.map(() => []);
-    for (const blk of ordered) {
-      const relX = blk.pos.x - origin.x;
-      const sliceIdx = Math.min(workers.length - 1, Math.floor((relX / width) * workers.length));
-      slices[sliceIdx].push(blk);
-    }
-
     const traceId = `build-${dbId}`;
+
+    const partitionByX = <T extends { pos: SharedVec3 }>(list: T[]): T[][] => {
+      const slices: T[][] = workers.map(() => []);
+      for (const item of list) {
+        const relX = item.pos.x - origin.x;
+        const idx = Math.min(workers.length - 1, Math.floor((relX / width) * workers.length));
+        slices[idx].push(item);
+      }
+      return slices;
+    };
+
+    const placeOneBlock = async (
+      worker: PooledWorker,
+      plan: (typeof blocks)[number]
+    ) => {
+      const bot = worker.bot!;
+      worker.status = 'building';
+      worker.heldItem = plan.block;
+      worker.currentTask =
+        plan.role === 'container'
+          ? `Installing ${plan.block} (${plan.containerId})`
+          : plan.pos.y === origin.y
+            ? 'Laying warehouse floor'
+            : `Building ${plan.block}`;
+
+      await bot.lookAt(new Vec3(plan.pos.x + 0.5, plan.pos.y + 0.5, plan.pos.z + 0.5), true);
+      bot.swingArm('right');
+
+      const blockState = plan.facing
+        ? `minecraft:${plan.block}[facing=${plan.facing}]`
+        : `minecraft:${plan.block}`;
+
+      bot.chat(`/setblock ${plan.pos.x} ${plan.pos.y} ${plan.pos.z} ${blockState}`);
+      await sleep(plan.role === 'container' ? 50 : 20);
+
+      placedCount++;
+      onProgress(placedCount, total, {
+        x: plan.pos.x,
+        y: plan.pos.y,
+        z: plan.pos.z,
+        block: plan.block,
+        facing: plan.facing
+      });
+
+      if (plan.role === 'container' || placedCount % 25 === 0 || placedCount === total) {
+        onEvent({
+          dbId,
+          traceId,
+          stage: 'block_placed',
+          workerId: worker.id,
+          containerId: plan.containerId,
+          summary:
+            plan.role === 'container'
+              ? `${worker.username} installed ${plan.block} ${plan.containerId}`
+              : `${worker.username} built ${placedCount}/${total} blocks`
+        });
+        this.broadcastWorker(worker);
+      }
+    };
+
+    // --- STAGE 1: Lay entire 15x11 solid floor while smoothly hovering in Creative flight ---
+    const floorSlices = partitionByX(floorBlocks);
     await Promise.all(
       workers.map((worker, wIdx) =>
         this.runOnWorker(worker, async () => {
           const bot = worker.bot!;
-          const myBlocks = slices[wIdx];
+          try {
+            bot.creative.startFlying();
+          } catch {
+            // ignore
+          }
+          for (const plan of floorSlices[wIdx]) {
+            const hoverTarget: SharedVec3 = {
+              x: Math.max(origin.x + 1.5, Math.min(origin.x + width - 1.5, plan.pos.x + 0.5)),
+              y: origin.y + 1.6,
+              z: Math.max(origin.z + 1.5, Math.min(origin.z + depth - 2.2, plan.pos.z + 0.5))
+            };
+            if (bot.entity && dist3(
+              { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z },
+              hoverTarget
+            ) > 4.2) {
+              await this.flyWorkerTo(worker, hoverTarget);
+            }
+            await placeOneBlock(worker, plan);
+          }
+        })
+      )
+    );
 
-          for (const plan of myBlocks) {
-            // Move near the block being placed for authentic visible construction
+    // Brief pause for PaperMC to flush solid floor blocks, then land all 3 workers onto the floor!
+    await sleep(250);
+    await Promise.all(
+      workers.map(async (w, idx) => {
+        const sp = blueprint.workerSpawns[idx % blueprint.workerSpawns.length];
+        await this.flyWorkerTo(w, { x: sp.x, y: origin.y + 1.1, z: sp.z });
+        try {
+          w.bot?.creative.stopFlying();
+        } catch {
+          // ignore
+        }
+      })
+    );
+    await sleep(180);
+
+    // --- STAGE 2: Walk physically on the solid floor to build 3 walls, lights & 14 containers ---
+    const upperSlices = partitionByX(upperBlocks);
+    await Promise.all(
+      workers.map((worker, wIdx) =>
+        this.runOnWorker(worker, async () => {
+          const bot = worker.bot!;
+          for (const plan of upperSlices[wIdx]) {
             const vantage: SharedVec3 =
               plan.role === 'container'
                 ? blueprint.containers.find((c) => c.id === plan.containerId)?.standPos ?? {
                     x: plan.pos.x,
                     y: origin.y + 1,
-                    z: Math.min(origin.z + depth - 2, plan.pos.z + 1)
+                    z: Math.min(origin.z + depth - 3, plan.pos.z + 1)
                   }
                 : {
                     x: Math.max(origin.x + 1, Math.min(origin.x + width - 2, plan.pos.x)),
                     y: origin.y + 1,
-                    z: Math.max(origin.z + 2, Math.min(origin.z + depth - 2, plan.pos.z + 1))
+                    z: Math.max(origin.z + 2, Math.min(origin.z + depth - 3, plan.pos.z))
                   };
 
             if (bot.entity && dist3(
               { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z },
               vantage
-            ) > 4.2) {
+            ) > 4.4) {
               await this.moveWorkerTo(worker, vantage, blueprint, 2.0);
             }
-
-            worker.status = 'building';
-            worker.heldItem = plan.block;
-            worker.currentTask =
-              plan.role === 'container'
-                ? `Placing ${plan.block} (${plan.containerId})`
-                : `Placing ${plan.block}`;
-
-            await bot.lookAt(new Vec3(plan.pos.x + 0.5, plan.pos.y + 0.5, plan.pos.z + 0.5), true);
-            bot.swingArm('right');
-
-            // Place block physically in world (with exact facing for chests & barrels!)
-            const blockState = plan.facing
-              ? `minecraft:${plan.block}[facing=${plan.facing}]`
-              : `minecraft:${plan.block}`;
-
-            let placedPhysically = false;
-            if (plan.role !== 'container') {
-              // Attempt direct physical placeBlock against block below when empty
-              try {
-                const below = bot.blockAt(new Vec3(plan.pos.x, plan.pos.y - 1, plan.pos.z));
-                const existing = bot.blockAt(new Vec3(plan.pos.x, plan.pos.y, plan.pos.z));
-                const itemDef = this.mcData.itemsByName[plan.block];
-                if (below && below.name !== 'air' && existing?.name === 'air' && itemDef) {
-                  await bot.creative.setInventorySlot(36, new this.ItemCtor(itemDef.id, 1));
-                  bot.setQuickBarSlot(0);
-                  await Promise.race([
-                    bot.placeBlock(below, new Vec3(0, 1, 0)),
-                    sleep(250)
-                  ]);
-                  const check = bot.blockAt(new Vec3(plan.pos.x, plan.pos.y, plan.pos.z));
-                  if (check && check.name === plan.block) {
-                    placedPhysically = true;
-                  }
-                }
-              } catch {
-                // fallback below guarantees deterministic placement
-              }
-            }
-
-            if (!placedPhysically) {
-              bot.chat(`/setblock ${plan.pos.x} ${plan.pos.y} ${plan.pos.z} ${blockState}`);
-              await sleep(plan.role === 'container' ? 55 : 22);
-            }
-
-            placedCount++;
-            onProgress(placedCount, total, {
-              x: plan.pos.x,
-              y: plan.pos.y,
-              z: plan.pos.z,
-              block: plan.block,
-              facing: plan.facing
-            });
-
-            if (plan.role === 'container' || placedCount % 25 === 0 || placedCount === total) {
-              onEvent({
-                dbId,
-                traceId,
-                stage: 'block_placed',
-                workerId: worker.id,
-                containerId: plan.containerId,
-                summary:
-                  plan.role === 'container'
-                    ? `${worker.username} installed ${plan.block} ${plan.containerId} at (${plan.pos.x}, ${plan.pos.y}, ${plan.pos.z})`
-                    : `${worker.username} built ${placedCount}/${total} warehouse blocks`
-              });
-              this.broadcastWorker(worker);
-            }
+            await placeOneBlock(worker, plan);
           }
 
-          // Clear creative hotbar slot after building
-          try {
-            await bot.creative.setInventorySlot(36, null);
-          } catch {
-            // ignore
-          }
           worker.heldItem = null;
           worker.currentTask = null;
           worker.status = 'idle';
           this.broadcastWorker(worker);
+          this.scheduleIdleBayReturn(worker, blueprint);
         })
       )
     );
 
-    // Wait briefly for chunks/blocks to settle before opening containers
-    await sleep(300);
+    // Wait briefly for containers to settle before writing meta-0 manifest
+    await sleep(250);
   }
 
   private pickWorker(workers: PooledWorker[], preferredIndex?: number): PooledWorker {
