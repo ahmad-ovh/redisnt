@@ -16,6 +16,7 @@ import {
 import {
   ArrowCounterClockwise,
   ArrowsClockwise,
+  BookOpen,
   Clock,
   DotsThree,
   DownloadSimple,
@@ -40,6 +41,7 @@ import { Warehouse3DView, type CameraMode } from './Warehouse3DView';
 import { ChestInventoryDialog } from './ChestInventoryDialog';
 import { CommandDock, type ExperienceMode } from './CommandDock';
 import { InspectorDrawer, type DrawerTab } from './InspectorDrawer';
+import { OnboardingOverlay } from './OnboardingOverlay';
 
 function formatCountdown(expiresAt: number): string {
   const rem = Math.max(0, expiresAt - Date.now());
@@ -64,6 +66,7 @@ export function PlaygroundApp() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [experienceMode, setExperienceMode] = useState<ExperienceMode>('simple');
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   // Persist audience mode preference across reloads
   useEffect(() => {
@@ -300,6 +303,7 @@ export function PlaygroundApp() {
     try {
       const res = await provisionDatabase();
       setSnapshot(res.snapshot);
+      setOnboardingOpen(true);
       connectWebSocket(res.dbId);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -435,42 +439,16 @@ export function PlaygroundApp() {
           </h1>
 
           <p className="mt-3 max-w-lg text-base leading-relaxed text-[#b8afa4]">
-            An actual working database — except real Minecraft chests and autonomous bots physically store your data.
+            Redis, but it&apos;s Minecraft&apos;s problem now. An actual database stored inside real Minecraft chests and operated by live bots.
           </p>
 
-          {/* Subtle 2-option audience toggle (Zero modal friction!) */}
-          <div className="mt-6 inline-flex items-center rounded-xl border border-white/10 bg-black/55 p-1 text-xs backdrop-blur-md">
-            <button
-              type="button"
-              onClick={() => updateExperienceMode('simple')}
-              className={`rounded-lg px-3.5 py-1.5 font-medium transition ${
-                experienceMode === 'simple'
-                  ? 'bg-white/14 text-[#faf7f2]'
-                  : 'text-[#8f867b] hover:text-[#e7e0d6]'
-              }`}
-            >
-              New to Redis
-            </button>
-            <button
-              type="button"
-              onClick={() => updateExperienceMode('cli')}
-              className={`rounded-lg px-3.5 py-1.5 font-medium transition ${
-                experienceMode === 'cli'
-                  ? 'bg-white/14 text-[#faf7f2]'
-                  : 'text-[#8f867b] hover:text-[#e7e0d6]'
-              }`}
-            >
-              I know Redis
-            </button>
-          </div>
-
           {errorMsg && (
-            <div className="mt-4 max-w-md rounded-xl border border-red-500/30 bg-red-950/60 px-4 py-2.5 font-mono text-xs text-red-200">
+            <div className="mt-5 max-w-md rounded-xl border border-red-500/30 bg-red-950/60 px-4 py-2.5 font-mono text-xs text-red-200">
               {errorMsg}
             </div>
           )}
 
-          <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row">
+          <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
             <button
               type="button"
               onClick={handleProvision}
@@ -490,7 +468,7 @@ export function PlaygroundApp() {
             </button>
           </div>
 
-          <p className="mt-6 font-mono text-[11px] text-[#78716c]">
+          <p className="mt-6 rounded-full border border-white/[0.08] bg-black/45 px-3.5 py-1 font-mono text-[11px] text-[#b8afa4] backdrop-blur-sm">
             3 workers construct your open-wall room live · 24h ephemeral session
           </p>
         </div>
@@ -643,6 +621,18 @@ export function PlaygroundApp() {
 
               <button
                 type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setOnboardingOpen(true);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#e7e0d6] transition hover:bg-white/[0.07]"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-red-400" weight="duotone" />
+                How It Works
+              </button>
+
+              <button
+                type="button"
                 onClick={handleReconstruct}
                 disabled={reconstructing || snapshot.status !== 'ready'}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#e7e0d6] transition hover:bg-white/[0.07] disabled:opacity-40"
@@ -700,17 +690,31 @@ export function PlaygroundApp() {
         onSelectContainer={handleSelectContainer}
       />
 
-      {/* Bottom-Center Spotlight Command Dock */}
-      <CommandDock
-        disabled={snapshot.status !== 'ready'}
-        running={runningCmd}
-        drawerOpen={drawerOpen}
-        mode={experienceMode}
-        onModeChange={updateExperienceMode}
-        traces={snapshot.recentTraces}
-        latestEvent={snapshot.recentEvents[0] ?? null}
-        workers={snapshot.workers}
-        onExecute={handleExecuteCommand}
+      {/* Bottom-Center Spotlight Command Dock (hidden while onboarding card is open) */}
+      {!onboardingOpen && (
+        <CommandDock
+          disabled={snapshot.status !== 'ready'}
+          running={runningCmd}
+          drawerOpen={drawerOpen}
+          mode={experienceMode}
+          onModeChange={updateExperienceMode}
+          traces={snapshot.recentTraces}
+          latestEvent={snapshot.recentEvents[0] ?? null}
+          workers={snapshot.workers}
+          onExecute={handleExecuteCommand}
+        />
+      )}
+
+      {/* Post-Build Interactive Onboarding (shown right after clicking Build My Database) */}
+      <OnboardingOverlay
+        open={onboardingOpen}
+        status={snapshot.status}
+        buildPct={buildPct}
+        onComplete={(mode) => {
+          updateExperienceMode(mode);
+          setOnboardingOpen(false);
+        }}
+        onSkip={() => setOnboardingOpen(false)}
       />
 
       {/* Native <dialog> Tactile Minecraft Chest / Barrel Inspector */}
