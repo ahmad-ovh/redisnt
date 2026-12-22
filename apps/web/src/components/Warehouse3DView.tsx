@@ -9,7 +9,18 @@ import type {
   RoomBlueprint,
   WorkerSnapshot
 } from '@redisnt/shared';
-import { getBlockTexture } from '@/lib/textures';
+import {
+  getBlockTexture,
+  getEntityTexture,
+  getItemTexture,
+  tickAnimatedBlockTextures
+} from '@/lib/textures';
+import {
+  buildOfficialMinecraftChest,
+  buildOfficialMinecraftPlayer,
+  type MinecraftPlayerRig
+} from '@/lib/mcModels';
+import { mcAudio } from '@/lib/mcAudio';
 
 export type CameraMode = 'point_x' | 'top_down';
 
@@ -35,7 +46,8 @@ interface HoveredInfo {
   y: number;
 }
 
-const WORKER_COLORS = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
+const WORKER_ACCENTS = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
+const WORKER_SKINS = ['player_steve', 'player_kai', 'player_ari', 'player_makena'];
 
 function makeNametagSprite(label: string, accent: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
@@ -61,72 +73,6 @@ function makeNametagSprite(label: string, accent: string): THREE.Sprite {
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.75, 0.44, 1);
   return sprite;
-}
-
-function buildWorkerMesh(username: string, colorHex: string): {
-  root: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  rightArm: THREE.Mesh;
-  heldMesh: THREE.Mesh;
-} {
-  const root = new THREE.Group();
-
-  const skinMat = new THREE.MeshStandardMaterial({ color: '#eec39a', roughness: 0.78 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: '#292018', roughness: 0.9 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.65 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: '#272420', roughness: 0.85 });
-
-  // Head + Hair cap
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinMat);
-  head.position.y = 1.52;
-  root.add(head);
-
-  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.48), hairMat);
-  hair.position.y = 1.71;
-  root.add(hair);
-
-  // Eyes (facing +Z in local space)
-  const eyeMat = new THREE.MeshBasicMaterial({ color: '#141210' });
-  const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), eyeMat);
-  leftEye.position.set(-0.1, 1.53, 0.235);
-  const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), eyeMat);
-  rightEye.position.set(0.1, 1.53, 0.235);
-  root.add(leftEye, rightEye);
-
-  // Torso
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.64, 0.24), shirtMat);
-  torso.position.y = 0.96;
-  root.add(torso);
-
-  // Arms
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.6, 0.18), shirtMat);
-  leftArm.position.set(-0.33, 0.96, 0);
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.6, 0.18), shirtMat);
-  rightArm.position.set(0.33, 0.96, 0);
-  root.add(leftArm, rightArm);
-
-  // Held item block
-  const heldMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.24, 0.24),
-    new THREE.MeshStandardMaterial({ color: '#fbbf24', emissive: '#92400e', emissiveIntensity: 0.4 })
-  );
-  heldMesh.position.set(0.35, 0.72, 0.24);
-  heldMesh.visible = false;
-  root.add(heldMesh);
-
-  // Legs
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.64, 0.2), pantsMat);
-  leftLeg.position.set(-0.12, 0.32, 0);
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.64, 0.2), pantsMat);
-  rightLeg.position.set(0.12, 0.32, 0);
-  root.add(leftLeg, rightLeg);
-
-  const tag = makeNametagSprite(username, colorHex);
-  tag.position.set(0, 2.22, 0);
-  root.add(tag);
-
-  return { root, leftLeg, rightLeg, rightArm, heldMesh };
 }
 
 export function Warehouse3DView({
@@ -157,19 +103,16 @@ export function Warehouse3DView({
     Map<
       string,
       {
-        root: THREE.Group;
-        leftLeg: THREE.Mesh;
-        rightLeg: THREE.Mesh;
-        rightArm: THREE.Mesh;
-        heldMesh: THREE.Mesh;
+        rig: MinecraftPlayerRig;
         targetPos: THREE.Vector3;
         targetYaw: number;
         status: WorkerSnapshot['status'];
+        heldItem: string | null;
+        stepAccum: number;
       }
     >
   >(new Map());
 
-  // Smooth camera flight target (lerps smoothly instead of jarring snap!)
   const camTransitionRef = useRef<{
     active: boolean;
     pos: THREE.Vector3;
@@ -179,7 +122,7 @@ export function Warehouse3DView({
     active: false,
     pos: new THREE.Vector3(),
     target: new THREE.Vector3(),
-    fov: 50
+    fov: 46
   });
 
   const activeOpenRef = useRef<Set<string>>(activeOpenContainers);
@@ -203,7 +146,6 @@ export function Warehouse3DView({
     ambientRef.current = ambientPreview;
   }, [ambientPreview]);
 
-  // Trigger smooth camera choreography whenever cameraMode or reset changes
   useEffect(() => {
     const pose = cameraMode === 'point_x' ? blueprint.pointX : blueprint.topDownCamera;
     camTransitionRef.current = {
@@ -221,7 +163,7 @@ export function Warehouse3DView({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0c0b0a');
-    scene.fog = new THREE.Fog('#0c0b0a', 30, 72);
+    scene.fog = new THREE.Fog('#0c0b0a', 30, 74);
     sceneRef.current = scene;
 
     const width = containerEl.clientWidth || window.innerWidth;
@@ -239,7 +181,7 @@ export function Warehouse3DView({
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     containerEl.innerHTML = '';
     containerEl.appendChild(renderer.domElement);
 
@@ -257,28 +199,26 @@ export function Warehouse3DView({
     controls.update();
     controlsRef.current = controls;
 
-    // Cancel smooth camera flight if user starts dragging manually
     const onControlStart = () => {
       camTransitionRef.current.active = false;
     };
     controls.addEventListener('start', onControlStart);
 
     // Warm museum-diorama studio lighting
-    const hemi = new THREE.HemisphereLight('#fff6eb', '#1c1917', 0.95);
-    const keyLight = new THREE.DirectionalLight('#fff2df', 1.1);
+    const hemi = new THREE.HemisphereLight('#fff7ed', '#1c1917', 0.98);
+    const keyLight = new THREE.DirectionalLight('#fff3e2', 1.12);
     keyLight.position.set(
       blueprint.origin.x + blueprint.width + 10,
       blueprint.origin.y + 20,
       blueprint.origin.z + blueprint.depth + 12
     );
-    const rimLight = new THREE.DirectionalLight('#fb923c', 0.32);
+    const rimLight = new THREE.DirectionalLight('#fb923c', 0.28);
     rimLight.position.set(
       blueprint.origin.x - 12,
       blueprint.origin.y + 8,
       blueprint.origin.z - 8
     );
-    // Warm interior lantern glow inside the warehouse
-    const innerGlow = new THREE.PointLight('#fed7aa', 0.9, 22, 1.5);
+    const innerGlow = new THREE.PointLight('#fed7aa', 0.85, 22, 1.5);
     innerGlow.position.set(
       blueprint.origin.x + blueprint.width / 2,
       blueprint.origin.y + 4.2,
@@ -286,7 +226,6 @@ export function Warehouse3DView({
     );
     scene.add(hemi, keyLight, rimLight, innerGlow);
 
-    // Subtle architectural world floor grid fading into obsidian fog
     const grid = new THREE.GridHelper(64, 64, '#292524', '#171513');
     grid.position.set(
       blueprint.origin.x + blueprint.width / 2,
@@ -303,9 +242,8 @@ export function Warehouse3DView({
     containerHitTargetsRef.current = [];
     workerVisualsRef.current.clear();
 
-    // Selected container crimson highlight frame
     const highlightMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.12, 1.12, 1.12),
+      new THREE.BoxGeometry(1.08, 1.08, 1.08),
       new THREE.MeshBasicMaterial({
         color: '#ef4444',
         wireframe: true,
@@ -317,9 +255,8 @@ export function Warehouse3DView({
     scene.add(highlightMesh);
     highlightMeshRef.current = highlightMesh;
 
-    // Hover container warm-white highlight frame
     const hoverMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.06, 1.06, 1.06),
+      new THREE.BoxGeometry(1.04, 1.04, 1.04),
       new THREE.MeshBasicMaterial({
         color: '#faf5eb',
         wireframe: true,
@@ -354,6 +291,7 @@ export function Warehouse3DView({
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      mcAudio.unlock();
       downX = e.clientX;
       downY = e.clientY;
     };
@@ -393,6 +331,7 @@ export function Warehouse3DView({
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
       const cid = findHitContainerId(e.clientX, e.clientY);
       if (cid) {
+        void mcAudio.play('ui_click', { volume: 0.25 });
         onSelectRef.current?.(cid);
       }
     };
@@ -420,15 +359,17 @@ export function Warehouse3DView({
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
 
-      // Ambient slow orbit when on landing screen
+      // Animate official multi-frame Minecraft textures (e.g., sea_lantern)
+      tickAnimatedBlockTextures(elapsed);
+
       if (ambientRef.current) {
         const angle = Math.sin(elapsed * 0.22) * 0.32;
         const cx = blueprint.origin.x + blueprint.width / 2;
         const cz = blueprint.origin.z + blueprint.depth / 2;
         camera.position.set(
-          cx + Math.sin(angle) * 16,
-          blueprint.origin.y + 7.2,
-          cz + Math.cos(angle) * 15
+          cx + Math.sin(angle) * 16.5,
+          blueprint.origin.y + 6.4,
+          cz + Math.cos(angle) * 15.5
         );
         controls.target.set(cx, blueprint.origin.y + 1.8, cz);
       } else if (camTransitionRef.current.active) {
@@ -447,17 +388,25 @@ export function Warehouse3DView({
         }
       }
 
-      // Smoothly animate Minecraft workers from real 20Hz Mineflayer walking coordinates
+      // Smoothly animate official Minecraft player rigs from real 20Hz Mineflayer walking coordinates
       for (const wv of workerVisualsRef.current.values()) {
-        const prevPos = wv.root.position.clone();
+        const { rig } = wv;
+        const prevPos = rig.root.position.clone();
         const distToTarget = prevPos.distanceTo(wv.targetPos);
-        // Smooth follow without snapping; crisp walking stride proportional to real speed
         const followRate = distToTarget > 4 ? 14 : 16;
-        wv.root.position.lerp(wv.targetPos, Math.min(1, dt * followRate));
-        const stepDist = prevPos.distanceTo(wv.root.position);
+        rig.root.position.lerp(wv.targetPos, Math.min(1, dt * followRate));
+        const stepDist = prevPos.distanceTo(rig.root.position);
         const speed = dt > 0 ? stepDist / dt : 0;
 
-        // If moving, orient body smoothly along direction of travel; otherwise face real Minecraft yaw
+        // Play subtle authentic stone footsteps synchronized to actual walking distance!
+        if (!ambientRef.current && stepDist > 0.01 && stepDist < 1.5) {
+          wv.stepAccum += stepDist;
+          if (wv.stepAccum >= 1.55) {
+            wv.stepAccum = 0;
+            void mcAudio.play('step_stone', { volume: 0.12, minIntervalMs: 180 });
+          }
+        }
+
         let desiredYaw = wv.targetYaw + Math.PI;
         if (distToTarget > 0.15 && wv.status === 'moving') {
           desiredYaw = Math.atan2(
@@ -465,28 +414,30 @@ export function Warehouse3DView({
             wv.targetPos.z - prevPos.z
           );
         }
-        const diff = ((desiredYaw - wv.root.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-        wv.root.rotation.y += diff * Math.min(1, dt * 14);
+        const diff = ((desiredYaw - rig.root.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        rig.root.rotation.y += diff * Math.min(1, dt * 14);
 
         const isMoving = speed > 0.35 || (wv.status === 'moving' && distToTarget > 0.08);
-        const swing = isMoving ? Math.sin(elapsed * 11) * 0.62 : 0;
-        wv.leftLeg.rotation.x += (swing - wv.leftLeg.rotation.x) * Math.min(1, dt * 18);
-        wv.rightLeg.rotation.x += (-swing - wv.rightLeg.rotation.x) * Math.min(1, dt * 18);
-        const armTarget =
+        const swing = isMoving ? Math.sin(elapsed * 11) * 0.65 : 0;
+        rig.leftLegPivot.rotation.x += (swing - rig.leftLegPivot.rotation.x) * Math.min(1, dt * 18);
+        rig.rightLegPivot.rotation.x += (-swing - rig.rightLegPivot.rotation.x) * Math.min(1, dt * 18);
+        rig.leftArmPivot.rotation.x += (-swing * 0.6 - rig.leftArmPivot.rotation.x) * Math.min(1, dt * 18);
+
+        const rightArmTarget =
           wv.status === 'operating' || wv.status === 'building'
-            ? -1.05 + Math.sin(elapsed * 16) * 0.32
-            : -swing * 0.55;
-        wv.rightArm.rotation.x += (armTarget - wv.rightArm.rotation.x) * Math.min(1, dt * 18);
+            ? -1.05 + Math.sin(elapsed * 16) * 0.35
+            : swing * 0.6;
+        rig.rightArmPivot.rotation.x += (rightArmTarget - rig.rightArmPivot.rotation.x) * Math.min(1, dt * 18);
       }
 
-      // Animate hinged chest lids strictly from real container_opened events
+      // Animate authentic Minecraft chest lids strictly from real container_opened events
       for (const [cid, lid] of chestLidsRef.current.entries()) {
-        const targetAngle = activeOpenRef.current.has(cid) ? -Math.PI / 2.5 : 0;
+        const targetAngle = activeOpenRef.current.has(cid) ? -Math.PI / 2.2 : 0;
         lid.rotation.x += (targetAngle - lid.rotation.x) * Math.min(1, dt * 14);
       }
 
       if (highlightMesh.visible) {
-        const pulse = 1 + Math.sin(elapsed * 4.5) * 0.035;
+        const pulse = 1 + Math.sin(elapsed * 4.5) * 0.03;
         highlightMesh.scale.set(pulse, pulse, pulse);
       }
 
@@ -508,7 +459,7 @@ export function Warehouse3DView({
     };
   }, [blueprint]);
 
-  // Incrementally sync real placed blocks into 3D scene
+  // Incrementally sync real placed blocks with authentic Minecraft textures & models
   useEffect(() => {
     const group = blocksGroupRef.current;
     if (!group) return;
@@ -527,9 +478,9 @@ export function Warehouse3DView({
       const containerId = containerPosLookup.get(key);
 
       if (blk.block === 'chest' && containerId) {
-        const chestRoot = new THREE.Group();
+        const chestTex = getEntityTexture('chest_normal', '#9c6b30');
+        const { root: chestRoot, lidPivot } = buildOfficialMinecraftChest(chestTex, containerId);
         chestRoot.position.set(blk.x + 0.5, blk.y, blk.z + 0.5);
-        chestRoot.userData = { containerId };
 
         const rotY =
           blk.facing === 'south'
@@ -541,24 +492,6 @@ export function Warehouse3DView({
                 : -Math.PI / 2;
         chestRoot.rotation.y = rotY;
 
-        const frontMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_front'), roughness: 0.72 });
-        const sideMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_side'), roughness: 0.72 });
-        const topMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_top'), roughness: 0.72 });
-
-        const baseMaterials = [sideMat, sideMat, topMat, topMat, frontMat, sideMat];
-        const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.58, 0.88), baseMaterials);
-        baseMesh.position.y = 0.29;
-        baseMesh.userData = { containerId };
-        chestRoot.add(baseMesh);
-
-        const lidPivot = new THREE.Group();
-        lidPivot.position.set(0, 0.58, -0.44);
-        const lidMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.28, 0.88), baseMaterials);
-        lidMesh.position.set(0, 0.14, 0.44);
-        lidMesh.userData = { containerId };
-        lidPivot.add(lidMesh);
-        chestRoot.add(lidPivot);
-
         chestLidsRef.current.set(containerId, lidPivot);
         containerHitTargetsRef.current.push(chestRoot);
         group.add(chestRoot);
@@ -569,11 +502,27 @@ export function Warehouse3DView({
       if (blk.block === 'barrel' && containerId) {
         const sideMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('barrel_side'), roughness: 0.78 });
         const topMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('barrel_top'), roughness: 0.78 });
-        const barrelMaterials = [sideMat, sideMat, topMat, topMat, sideMat, sideMat];
+        const botMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('barrel_bottom'), roughness: 0.78 });
+        // Orient barrel opening lid toward facing direction (west into room!)
+        const barrelMaterials =
+          blk.facing === 'west'
+            ? [botMat, topMat, sideMat, sideMat, sideMat, sideMat]
+            : [sideMat, sideMat, topMat, botMat, sideMat, sideMat];
         const mesh = new THREE.Mesh(boxGeo, barrelMaterials);
         mesh.position.set(blk.x + 0.5, blk.y + 0.5, blk.z + 0.5);
         mesh.userData = { containerId };
         containerHitTargetsRef.current.push(mesh);
+        group.add(mesh);
+        blockMeshesRef.current.set(key, mesh);
+        continue;
+      }
+
+      if (blk.block === 'quartz_block') {
+        const sideMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('quartz_block_side'), roughness: 0.8 });
+        const topMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('quartz_block_top'), roughness: 0.8 });
+        const botMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('quartz_block_bottom'), roughness: 0.8 });
+        const mesh = new THREE.Mesh(boxGeo, [sideMat, sideMat, topMat, botMat, sideMat, sideMat]);
+        mesh.position.set(blk.x + 0.5, blk.y + 0.5, blk.z + 0.5);
         group.add(mesh);
         blockMeshesRef.current.set(key, mesh);
         continue;
@@ -585,7 +534,7 @@ export function Warehouse3DView({
         map: tex,
         roughness: isLight ? 0.25 : 0.85,
         emissive: isLight ? new THREE.Color('#a5f3fc') : new THREE.Color('#000000'),
-        emissiveIntensity: isLight ? 0.55 : 0
+        emissiveIntensity: isLight ? 0.5 : 0
       });
       const mesh = new THREE.Mesh(boxGeo, mat);
       mesh.position.set(blk.x + 0.5, blk.y + 0.5, blk.z + 0.5);
@@ -594,7 +543,7 @@ export function Warehouse3DView({
     }
   }, [placedBlocks, blueprint]);
 
-  // Sync live Mineflayer workers into 3D scene
+  // Sync live Mineflayer workers with official Steve / Kai / Ari / Makena Minecraft skins
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -606,26 +555,42 @@ export function Warehouse3DView({
 
       let vis = workerVisualsRef.current.get(w.id);
       if (!vis) {
-        const built = buildWorkerMesh(w.username, WORKER_COLORS[idx % WORKER_COLORS.length]);
-        built.root.position.set(w.pos.x, w.pos.y, w.pos.z);
-        scene.add(built.root);
+        const skinTex = getEntityTexture(WORKER_SKINS[idx % WORKER_SKINS.length], '#64748b');
+        const tag = makeNametagSprite(w.username, WORKER_ACCENTS[idx % WORKER_ACCENTS.length]);
+        const rig = buildOfficialMinecraftPlayer(skinTex, tag);
+        rig.root.position.set(w.pos.x, w.pos.y, w.pos.z);
+        scene.add(rig.root);
         vis = {
-          ...built,
+          rig,
           targetPos: new THREE.Vector3(w.pos.x, w.pos.y, w.pos.z),
           targetYaw: w.yaw,
-          status: w.status
+          status: w.status,
+          heldItem: null,
+          stepAccum: 0
         };
         workerVisualsRef.current.set(w.id, vis);
       }
+
       vis.targetPos.set(w.pos.x, w.pos.y, w.pos.z);
       vis.targetYaw = w.yaw;
       vis.status = w.status;
-      vis.heldMesh.visible = Boolean(w.heldItem);
+
+      if (w.heldItem !== vis.heldItem) {
+        vis.heldItem = w.heldItem;
+        if (w.heldItem) {
+          const itemMat = vis.rig.heldMesh.material as THREE.MeshBasicMaterial;
+          itemMat.map = getItemTexture(w.heldItem);
+          itemMat.needsUpdate = true;
+          vis.rig.heldMesh.visible = true;
+        } else {
+          vis.rig.heldMesh.visible = false;
+        }
+      }
     });
 
     for (const [id, vis] of workerVisualsRef.current.entries()) {
       if (!seen.has(id)) {
-        scene.remove(vis.root);
+        scene.remove(vis.rig.root);
         workerVisualsRef.current.delete(id);
       }
     }
@@ -652,7 +617,6 @@ export function Warehouse3DView({
     <div className="relative h-full w-full">
       <div ref={mountRef} className="h-full w-full" />
 
-      {/* Subtle hover tooltip anchored to cursor when pointing at a 3D chest/barrel */}
       {hovered && !ambientPreview && (
         <div
           className="hud-glass pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-full rounded-lg px-2.5 py-1.5 text-xs"

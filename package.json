@@ -11,6 +11,7 @@
   "scripts": {
     "mc:setup": "node scripts/mc-server.mjs setup",
     "mc:start": "node scripts/mc-server.mjs start",
+    "mc:assets": "node --use-system-ca scripts/extract-mc-assets.mjs",
     "dev:engine": "npm run dev --workspace=@redisnt/engine",
     "dev:web": "npm run dev --workspace=@redisnt/web",
     "build:shared": "npm run build --workspace=@redisnt/shared",

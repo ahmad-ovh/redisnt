@@ -8,8 +8,9 @@ node_modules/
 .env.local
 .env.*.local
 
-# Local Minecraft server & worlds
+# Local Minecraft server, worlds & extracted licensed client assets
 .mc-server/
+apps/web/public/mc-assets/
 world/
 world_nether/
 world_the_end/

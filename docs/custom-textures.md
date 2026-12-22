@@ -1,43 +1,31 @@
-# Custom Textures & Resource Pack Overrides
+# Official Minecraft Assets & Custom Resource Packs
 
-Redisn't ships with clean, copyright-safe **16×16 procedural pixel textures** rendered with `THREE.NearestFilter` so every block looks crisp out of the box.
+Redisn't supports **official Minecraft 1.20.4 textures, UV-mapped 3D models (chests, barrels, Steve/Kai/Ari/Makena player skins), item PNGs, and `.ogg` sound effects** locally extracted from your licensed Minecraft client, as well as custom resource-pack overrides.
 
-If you want to customize the 3D warehouse look using your own Minecraft resource pack (e.g., Faithful, Sphax, or custom pixel art), you can override any texture without modifying a single line of code.
+## Option 1: Extract Official Minecraft 1.20.4 Assets (Recommended)
 
-## How to Override Textures
+Run the included extractor once on your machine (Windows PowerShell):
 
-1. Place 16×16 (or higher-res square) PNG files inside:
-   ```text
-   apps/web/public/textures/custom/
-   ```
-2. Name each file to match the block/face key below:
+```powershell
+.\scripts\extract-mc-assets.ps1
+```
+*(or cross-platform: `npm run mc:assets`)*
 
-| Filename | Used For |
-| :--- | :--- |
-| `polished_deepslate.png` | Main warehouse floor |
-| `deepslate_tiles.png` | Floor border trim |
-| `deepslate_bricks.png` | Structural pillars & South overhead beam |
-| `smooth_stone.png` | Checkerboard interior floor tiles |
-| `stone_bricks.png` | Wall bottom & top trim rows |
-| `quartz_block.png` | Main interior walls |
-| `sea_lantern.png` | Floor & wall accent lighting |
-| `cyan_concrete.png` | Hash-bucket zone floor inlay |
-| `yellow_concrete.png` | Meta / Overflow zone floor inlay |
-| `lime_concrete.png` | List zone floor inlay |
-| `orange_concrete.png` | Hash barrel zone floor inlay |
-| `purple_concrete.png` | Set zone floor inlay |
-| `chest_front.png` | Front face of chests (with latch) |
-| `chest_side.png` | Side/back faces of chests |
-| `chest_top.png` | Top face of chest lids |
-| `barrel_side.png` | Barrel sides (Hash containers) |
-| `barrel_top.png` | Barrel top lid (Hash containers) |
+What it extracts into gitignored `apps/web/public/mc-assets/`:
+* **Official 1.20.4 Block Textures** (including animated 5-frame `sea_lantern.png`, multi-face `quartz_block_*`, `barrel_*`, `polished_deepslate`, `deepslate_bricks`, `deepslate_tiles`, `smooth_stone`, `stone_bricks`, colored concretes)
+* **Official 64×64 Entity Textures** (`chest_normal.png` with 3D latch knob + official `steve`, `kai`, `ari`, `makena` player skins mapped to exact Minecraft 64×64 player UVs)
+* **Official 16×16 Item PNGs** (`paper`, `gold_nugget`, `emerald`, `name_tag`, `amethyst_shard`, `writable_book`, `filled_map`, `compass`, `clock`)
+* **Official `.ogg` Sound Effects** (chest open/close, barrel open/close, stone footsteps, deepslate block placement, item transfer pop, UI click)
 
-3. Register the overridden filenames in `apps/web/public/textures/custom/manifest.json`:
+> **Why `apps/web/public/mc-assets/` is gitignored:** Your Minecraft license lets you extract and use official assets locally or on your own private deployment, while keeping your public GitHub repository free of redistributed Mojang binary assets. If someone clones the repo without running `npm run mc:assets`, Redisn't automatically falls back to crisp procedural textures and SVG pixel sprites with zero broken images.
+
+## Option 2: Override Individual Textures with Any Resource Pack
+
+1. Drop square PNG files inside `apps/web/public/textures/custom/`.
+2. List the overridden block names in `apps/web/public/textures/custom/manifest.json`:
    ```json
    {
-     "overrides": ["chest_front", "chest_side", "chest_top", "barrel_side", "barrel_top"]
+     "overrides": ["polished_deepslate", "quartz_block_side", "barrel_side"]
    }
    ```
-4. Refresh the web playground — `apps/web/src/lib/textures.ts` reads `manifest.json` and hot-swaps only the listed PNGs with zero 404 network noise.
-
-> **Licensing Reminder:** Please do not commit copyrighted third-party or Mojang vanilla texture assets into a public fork unless you have redistribution rights for those assets.
+3. Refresh the web playground — overrides take priority over both extracted Minecraft assets and procedural fallbacks.

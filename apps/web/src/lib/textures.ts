@@ -24,187 +24,205 @@ function paintNoiseGrid(
   }
 }
 
-const PAINTERS: Record<string, PixelPainter> = {
-  polished_deepslate: (ctx) => {
-    paintNoiseGrid(ctx, ['#3a3c42', '#42444c', '#35373e', '#484b54'], 101);
-    ctx.fillStyle = '#26282e';
-    ctx.fillRect(0, 0, 16, 1);
-    ctx.fillRect(0, 15, 16, 1);
-    ctx.fillRect(0, 0, 1, 16);
-    ctx.fillRect(15, 0, 1, 16);
-  },
-  deepslate_tiles: (ctx) => {
-    paintNoiseGrid(ctx, ['#2b2d33', '#32353d', '#25272d'], 202);
-    ctx.fillStyle = '#181a20';
-    for (let y = 0; y < 16; y += 4) ctx.fillRect(0, y, 16, 1);
-    for (let row = 0; row < 4; row++) {
-      const offset = (row % 2) * 4;
-      for (let x = offset; x < 16; x += 8) ctx.fillRect(x, row * 4, 1, 4);
-    }
-  },
-  deepslate_bricks: (ctx) => {
-    paintNoiseGrid(ctx, ['#3c3f47', '#454852', '#34373f'], 303);
-    ctx.fillStyle = '#202228';
-    ctx.fillRect(0, 0, 16, 1);
-    ctx.fillRect(0, 8, 16, 1);
-    ctx.fillRect(0, 0, 1, 8);
-    ctx.fillRect(8, 8, 1, 8);
-  },
-  smooth_stone: (ctx) => {
-    paintNoiseGrid(ctx, ['#7a7d84', '#84878e', '#72757c', '#8b8e96'], 404);
-    ctx.fillStyle = '#5f626a';
-    ctx.fillRect(0, 15, 16, 1);
-    ctx.fillRect(15, 0, 1, 16);
-  },
-  stone_bricks: (ctx) => {
-    paintNoiseGrid(ctx, ['#6b7078', '#747982', '#61666e', '#7c818a'], 505);
-    ctx.fillStyle = '#474b52';
-    ctx.fillRect(0, 0, 16, 1);
-    ctx.fillRect(0, 8, 16, 1);
-    ctx.fillRect(7, 0, 1, 8);
-    ctx.fillRect(15, 8, 1, 8);
-  },
-  quartz_block: (ctx) => {
-    paintNoiseGrid(ctx, ['#e2dfd8', '#e9e6df', '#dad6ce', '#efede7'], 606);
-    ctx.fillStyle = '#ccc7be';
-    ctx.fillRect(0, 15, 16, 1);
-    ctx.fillRect(15, 0, 1, 16);
-  },
-  sea_lantern: (ctx) => {
-    paintNoiseGrid(ctx, ['#8ed7cf', '#a6e9e1', '#c7f7f0', '#70bfb7'], 707);
-    ctx.fillStyle = '#e8fffb';
-    ctx.fillRect(4, 4, 8, 8);
-    ctx.fillStyle = '#5aa6a0';
-    ctx.fillRect(0, 0, 16, 1);
-    ctx.fillRect(0, 15, 16, 1);
-    ctx.fillRect(0, 0, 1, 16);
-    ctx.fillRect(15, 0, 1, 16);
-  },
+const FALLBACK_PAINTERS: Record<string, PixelPainter> = {
+  polished_deepslate: (ctx) => paintNoiseGrid(ctx, ['#3a3c42', '#42444c', '#35373e'], 101),
+  deepslate_tiles: (ctx) => paintNoiseGrid(ctx, ['#2b2d33', '#32353d', '#25272d'], 202),
+  deepslate_bricks: (ctx) => paintNoiseGrid(ctx, ['#3c3f47', '#454852', '#34373f'], 303),
+  smooth_stone: (ctx) => paintNoiseGrid(ctx, ['#7a7d84', '#84878e', '#72757c'], 404),
+  stone_bricks: (ctx) => paintNoiseGrid(ctx, ['#6b7078', '#747982', '#61666e'], 505),
+  quartz_block_side: (ctx) => paintNoiseGrid(ctx, ['#e2dfd8', '#e9e6df', '#dad6ce'], 606),
+  quartz_block_top: (ctx) => paintNoiseGrid(ctx, ['#e5e2db', '#ece9e2', '#ddd9d1'], 607),
+  quartz_block_bottom: (ctx) => paintNoiseGrid(ctx, ['#dcd8d0', '#e3dfd7', '#d5d1c9'], 608),
+  sea_lantern: (ctx) => paintNoiseGrid(ctx, ['#8ed7cf', '#a6e9e1', '#c7f7f0'], 707),
   cyan_concrete: (ctx) => paintNoiseGrid(ctx, ['#0e7490', '#0891b2', '#155e75'], 801),
   yellow_concrete: (ctx) => paintNoiseGrid(ctx, ['#ca8a04', '#eab308', '#a16207'], 802),
   lime_concrete: (ctx) => paintNoiseGrid(ctx, ['#16a34a', '#22c55e', '#15803d'], 803),
   orange_concrete: (ctx) => paintNoiseGrid(ctx, ['#ea580c', '#f97316', '#c2410c'], 804),
   purple_concrete: (ctx) => paintNoiseGrid(ctx, ['#9333ea', '#a855f7', '#7e22ce'], 805),
-  chest_side: (ctx) => {
-    paintNoiseGrid(ctx, ['#9c6b30', '#ad7838', '#8a5d27', '#b5803d'], 901);
-    ctx.fillStyle = '#3b2410';
-    ctx.fillRect(0, 0, 16, 2);
-    ctx.fillRect(0, 14, 16, 2);
-    ctx.fillRect(0, 0, 2, 16);
-    ctx.fillRect(14, 0, 2, 16);
-    ctx.fillStyle = '#231509';
-    ctx.fillRect(0, 5, 16, 1);
-  },
-  chest_front: (ctx) => {
-    PAINTERS.chest_side(ctx);
-    // Silver/iron latch
-    ctx.fillStyle = '#d1d5db';
-    ctx.fillRect(6, 4, 4, 4);
-    ctx.fillStyle = '#6b7280';
-    ctx.fillRect(7, 6, 2, 2);
-  },
-  chest_top: (ctx) => {
-    paintNoiseGrid(ctx, ['#a67335', '#b5803d', '#94632a'], 902);
-    ctx.fillStyle = '#3b2410';
-    ctx.fillRect(0, 0, 16, 2);
-    ctx.fillRect(0, 14, 16, 2);
-    ctx.fillRect(0, 0, 2, 16);
-    ctx.fillRect(14, 0, 2, 16);
-  },
-  barrel_side: (ctx) => {
-    paintNoiseGrid(ctx, ['#7c542f', '#8c6137', '#6c4827'], 903);
-    // Vertical plank grooves
-    ctx.fillStyle = '#4e3319';
-    for (let x = 3; x < 16; x += 4) ctx.fillRect(x, 0, 1, 16);
-    // Iron barrel hoops
-    ctx.fillStyle = '#3f4550';
-    ctx.fillRect(0, 2, 16, 2);
-    ctx.fillRect(0, 12, 16, 2);
-  },
-  barrel_top: (ctx) => {
-    paintNoiseGrid(ctx, ['#6f4b29', '#7d5631', '#624123'], 904);
-    ctx.fillStyle = '#3f4550';
-    ctx.fillRect(0, 0, 16, 2);
-    ctx.fillRect(0, 14, 16, 2);
-    ctx.fillRect(0, 0, 2, 16);
-    ctx.fillRect(14, 0, 2, 16);
-    // Lid handle cutout
-    ctx.fillStyle = '#27190c';
-    ctx.fillRect(5, 5, 6, 2);
-  }
+  barrel_side: (ctx) => paintNoiseGrid(ctx, ['#7c542f', '#8c6137', '#6c4827'], 903),
+  barrel_top: (ctx) => paintNoiseGrid(ctx, ['#6f4b29', '#7d5631', '#624123'], 904),
+  barrel_bottom: (ctx) => paintNoiseGrid(ctx, ['#634223', '#704b28', '#583a1f'], 905)
 };
 
-const textureCache = new Map<string, THREE.Texture>();
-let manifestPromise: Promise<Set<string>> | null = null;
-
-function loadCustomTextureManifest(): Promise<Set<string>> {
-  if (manifestPromise) return manifestPromise;
-  if (typeof window === 'undefined') {
-    manifestPromise = Promise.resolve(new Set());
-    return manifestPromise;
-  }
-  manifestPromise = fetch('/textures/custom/manifest.json')
-    .then(async (res) => {
-      if (!res.ok) return new Set<string>();
-      const data = (await res.json()) as { overrides?: string[] };
-      return new Set((data.overrides ?? []).map((s) => s.replace(/\.png$/i, '')));
-    })
-    .catch(() => new Set<string>());
-  return manifestPromise;
+interface AssetManifestState {
+  mcTextures: Set<string>;
+  customOverrides: Set<string>;
 }
 
+let manifestsPromise: Promise<AssetManifestState> | null = null;
+
+export function loadAssetManifests(): Promise<AssetManifestState> {
+  if (manifestsPromise) return manifestsPromise;
+  if (typeof window === 'undefined') {
+    manifestsPromise = Promise.resolve({ mcTextures: new Set(), customOverrides: new Set() });
+    return manifestsPromise;
+  }
+
+  manifestsPromise = Promise.all([
+    fetch('/mc-assets/manifest.json')
+      .then(async (r) => {
+        if (!r.ok) return new Set<string>();
+        const data = (await r.json()) as { textures?: string[] };
+        return new Set(data.textures ?? []);
+      })
+      .catch(() => new Set<string>()),
+    fetch('/textures/custom/manifest.json')
+      .then(async (r) => {
+        if (!r.ok) return new Set<string>();
+        const data = (await r.json()) as { overrides?: string[] };
+        return new Set((data.overrides ?? []).map((s) => s.replace(/\.png$/i, '')));
+      })
+      .catch(() => new Set<string>())
+  ]).then(([mcTextures, customOverrides]) => ({ mcTextures, customOverrides }));
+
+  return manifestsPromise;
+}
+
+const textureCache = new Map<string, THREE.Texture>();
+const animatedTextures: Array<{ tex: THREE.Texture; frames: number }> = [];
+
+/**
+ * Advances animated official Minecraft textures (like the 5-frame vertical `sea_lantern.png`).
+ */
+export function tickAnimatedBlockTextures(elapsedSeconds: number): void {
+  for (const entry of animatedTextures) {
+    const frame = Math.floor(elapsedSeconds * 3.5) % entry.frames;
+    entry.tex.offset.y = 1 - (frame + 1) / entry.frames;
+  }
+}
+
+function configurePixelTexture(tex: THREE.Texture): THREE.Texture {
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function loadImageIntoCanvasTexture(
+  url: string,
+  tex: THREE.Texture,
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  supportAnimation = false
+): void {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    canvas.width = img.width;
+    canvas.height = img.height;
+    ctx.clearRect(0, 0, img.width, img.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0);
+
+    // Handle vertical sprite-strip animations (e.g. official 16x80 sea_lantern.png = 5 frames)
+    if (supportAnimation && img.height > img.width && img.height % img.width === 0) {
+      const frames = img.height / img.width;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1, 1 / frames);
+      tex.offset.set(0, 1 - 1 / frames);
+      if (!animatedTextures.some((e) => e.tex === tex)) {
+        animatedTextures.push({ tex, frames });
+      }
+    }
+    tex.needsUpdate = true;
+  };
+  img.src = url;
+}
+
+/**
+ * Loads an official Minecraft 1.20.4 block texture from `/mc-assets/blocks/<name>.png`
+ * (or custom override in `/textures/custom/<name>.png`), with crisp procedural fallback.
+ */
 export function getBlockTexture(name: string): THREE.Texture {
-  const existing = textureCache.get(name);
+  const existing = textureCache.get(`block:${name}`);
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
   canvas.width = 16;
   canvas.height = 16;
   const ctx = canvas.getContext('2d')!;
-  const painter = PAINTERS[name] ?? PAINTERS.stone_bricks;
+  const painter = FALLBACK_PAINTERS[name] ?? FALLBACK_PAINTERS.stone_bricks;
   painter(ctx);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  textureCache.set(name, tex);
+  const tex = configurePixelTexture(new THREE.CanvasTexture(canvas));
+  textureCache.set(`block:${name}`, tex);
 
-  // Only request custom resource-pack PNGs declared in manifest.json (zero 404 noise)
   if (typeof window !== 'undefined') {
-    void loadCustomTextureManifest().then((overrides) => {
-      if (!overrides.has(name)) return;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        ctx.clearRect(0, 0, 16, 16);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(img, 0, 0, 16, 16);
-        tex.needsUpdate = true;
-      };
-      img.src = `/textures/custom/${name}.png`;
+    void loadAssetManifests().then(({ mcTextures, customOverrides }) => {
+      if (customOverrides.has(name)) {
+        loadImageIntoCanvasTexture(`/textures/custom/${name}.png`, tex, canvas, ctx, name === 'sea_lantern');
+        return;
+      }
+      const rel = `blocks/${name}.png`;
+      if (mcTextures.has(rel)) {
+        loadImageIntoCanvasTexture(`/mc-assets/${rel}`, tex, canvas, ctx, name === 'sea_lantern');
+      }
     });
   }
 
   return tex;
 }
 
-export interface ItemIconMeta {
-  label: string;
-  color: string;
-  bg: string;
-  glyph: string;
+/**
+ * Loads an official 64x64 Minecraft entity texture (e.g. `chest_normal`, `player_steve`,
+ * `player_kai`, `player_ari`, `player_makena`) with crisp NearestFilter pixels.
+ */
+export function getEntityTexture(entityName: string, fallbackColor = '#9c6b30'): THREE.Texture {
+  const cacheKey = `entity:${entityName}`;
+  const existing = textureCache.get(cacheKey);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = fallbackColor;
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tex = configurePixelTexture(new THREE.CanvasTexture(canvas));
+  textureCache.set(cacheKey, tex);
+
+  if (typeof window !== 'undefined') {
+    void loadAssetManifests().then(({ mcTextures }) => {
+      const rel = `entity/${entityName}.png`;
+      if (mcTextures.has(rel)) {
+        loadImageIntoCanvasTexture(`/mc-assets/${rel}`, tex, canvas, ctx, false);
+      }
+    });
+  }
+
+  return tex;
 }
 
-export const ITEM_ICON_META: Record<string, ItemIconMeta> = {
-  paper: { label: 'Paper (String)', color: '#f8fafc', bg: '#334155', glyph: '📄' },
-  gold_nugget: { label: 'Gold Nugget (Integer)', color: '#facc15', bg: '#422006', glyph: '🪙' },
-  emerald: { label: 'Emerald (List Elem)', color: '#34d399', bg: '#064e3b', glyph: '♦' },
-  name_tag: { label: 'Name Tag (Hash Field)', color: '#fb923c', bg: '#431407', glyph: '🏷' },
-  amethyst_shard: { label: 'Amethyst (Set Member)', color: '#c084fc', bg: '#3b0764', glyph: '❖' },
-  writable_book: { label: 'Book & Quill (Large String)', color: '#fcd34d', bg: '#451a03', glyph: '📖' },
-  filled_map: { label: 'Filled Map (DB Manifest)', color: '#fde047', bg: '#3f3f46', glyph: '🗺' },
-  compass: { label: 'Compass (Overflow Pointer)', color: '#38bdf8', bg: '#0c4a6e', glyph: '🧭' },
-  clock: { label: 'Clock (TTL)', color: '#fbbf24', bg: '#451a03', glyph: '🕒' }
-};
+/**
+ * Loads an official 16x16 Minecraft item PNG texture for held items in 3D workers' hands.
+ */
+export function getItemTexture(itemName: string): THREE.Texture {
+  const cacheKey = `item:${itemName}`;
+  const existing = textureCache.get(cacheKey);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 16;
+  canvas.height = 16;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(3, 3, 10, 10);
+
+  const tex = configurePixelTexture(new THREE.CanvasTexture(canvas));
+  textureCache.set(cacheKey, tex);
+
+  if (typeof window !== 'undefined') {
+    void loadAssetManifests().then(({ mcTextures }) => {
+      const rel = `items/${itemName}.png`;
+      if (mcTextures.has(rel)) {
+        loadImageIntoCanvasTexture(`/mc-assets/${rel}`, tex, canvas, ctx, false);
+      }
+    });
+  }
+
+  return tex;
+}

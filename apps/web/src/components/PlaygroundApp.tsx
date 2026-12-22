@@ -19,9 +19,12 @@ import {
   Clock,
   DotsThree,
   DownloadSimple,
+  SpeakerHigh,
+  SpeakerSlash,
   Stack,
   Trash
 } from '@phosphor-icons/react';
+import { mcAudio } from '@/lib/mcAudio';
 import {
   deleteDatabase,
   ENGINE_WS_URL,
@@ -59,6 +62,7 @@ export function PlaygroundApp() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('keys');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
 
   const [selectedContainerId, setSelectedContainerId] = useState<string | null>(null);
   const [dialogContainerId, setDialogContainerId] = useState<string | null>(null);
@@ -118,6 +122,7 @@ export function PlaygroundApp() {
 
           case 'block_placed': {
             const p = msg.payload as { block: PlacedBlockSnapshot; placed: number; total: number };
+            void mcAudio.play('block_place', { volume: 0.22, minIntervalMs: 110 });
             setSnapshot((prev) => {
               if (!prev) return prev;
               return {
@@ -170,14 +175,19 @@ export function PlaygroundApp() {
           case 'operation_event': {
             const opEvent = msg.payload as OperationEvent;
             if (opEvent.containerId) {
+              const isBarrel = opEvent.containerId.startsWith('hash-');
               if (opEvent.stage === 'container_opened') {
+                void mcAudio.play(isBarrel ? 'barrel_open' : 'chest_open', { volume: 0.35 });
                 setActiveOpenContainers((prev) => new Set(prev).add(opEvent.containerId!));
               } else if (opEvent.stage === 'container_closed') {
+                void mcAudio.play(isBarrel ? 'barrel_close' : 'chest_close', { volume: 0.3 });
                 setActiveOpenContainers((prev) => {
                   const next = new Set(prev);
                   next.delete(opEvent.containerId!);
                   return next;
                 });
+              } else if (opEvent.stage === 'item_transferred') {
+                void mcAudio.play('item_pop', { volume: 0.28, pitchMin: 0.85, pitchMax: 1.25 });
               }
             }
             setSnapshot((prev) => {
@@ -254,7 +264,17 @@ export function PlaygroundApp() {
     return () => clearInterval(timer);
   }, [snapshot?.expiresAt]);
 
+  const toggleSound = () => {
+    mcAudio.unlock();
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    mcAudio.setEnabled(next);
+    if (next) void mcAudio.play('ui_click', { volume: 0.3 });
+  };
+
   const handleProvision = async () => {
+    mcAudio.unlock();
+    void mcAudio.play('ui_click', { volume: 0.25 });
     setErrorMsg(null);
     setProvisioning(true);
     try {
@@ -269,6 +289,8 @@ export function PlaygroundApp() {
   };
 
   const handleRecoverRegion0 = async () => {
+    mcAudio.unlock();
+    void mcAudio.play('ui_click', { volume: 0.25 });
     setErrorMsg(null);
     setProvisioning(true);
     try {
@@ -284,6 +306,7 @@ export function PlaygroundApp() {
 
   const handleExecuteCommand = async (cmd: string) => {
     if (!snapshot) return;
+    mcAudio.unlock();
     setErrorMsg(null);
     setRunningCmd(true);
     try {
@@ -517,6 +540,21 @@ export function PlaygroundApp() {
             Top
           </button>
         </div>
+
+        {/* Sound Toggle (Official Minecraft .ogg Effects) */}
+        <button
+          type="button"
+          onClick={toggleSound}
+          aria-label={soundEnabled ? 'Mute Minecraft sounds' : 'Enable Minecraft sounds'}
+          title={soundEnabled ? 'Minecraft sounds: ON' : 'Minecraft sounds: MUTED'}
+          className="hud-glass rounded-xl p-2 text-[#b8afa4] transition hover:text-[#faf7f2]"
+        >
+          {soundEnabled ? (
+            <SpeakerHigh className="h-4 w-4 text-emerald-400" weight="duotone" />
+          ) : (
+            <SpeakerSlash className="h-4 w-4 text-[#78716c]" weight="bold" />
+          )}
+        </button>
 
         {/* Progressive Disclosure Inspector Drawer Trigger */}
         <button
