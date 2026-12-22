@@ -414,8 +414,8 @@ export function PlaygroundApp() {
             Redisn&apos;t
           </h1>
 
-          <p className="mt-3 max-w-md text-base leading-relaxed text-[#b8afa4]">
-            Redis rebuilt from scratch where real Minecraft chests and barrels hold your data.
+          <p className="mt-3 max-w-lg text-base leading-relaxed text-[#b8afa4]">
+            A fast key-value database (Redis) — except real Minecraft chests and bots physically store your data.
           </p>
 
           {errorMsg && (
@@ -659,6 +659,7 @@ export function PlaygroundApp() {
         disabled={snapshot.status !== 'ready'}
         running={runningCmd}
         drawerOpen={drawerOpen}
+        keyCount={snapshot.keys.length}
         traces={snapshot.recentTraces}
         latestEvent={snapshot.recentEvents[0] ?? null}
         workers={snapshot.workers}

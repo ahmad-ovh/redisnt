@@ -2,12 +2,20 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { CommandTrace, OperationEvent, WorkerSnapshot } from '@redisnt/shared';
-import { ArrowElbowDownLeft, CaretDown, CaretUp, Sparkle } from '@phosphor-icons/react';
+import {
+  ArrowElbowDownLeft,
+  CaretDown,
+  CaretUp,
+  Question,
+  Sparkle,
+  X
+} from '@phosphor-icons/react';
 
 interface CommandDockProps {
   disabled: boolean;
   running: boolean;
   drawerOpen: boolean;
+  keyCount: number;
   traces: CommandTrace[];
   latestEvent: OperationEvent | null;
   workers: WorkerSnapshot[];
@@ -23,12 +31,39 @@ const EXAMPLE_COMMANDS: Array<{ label: string; desc: string; cmd: string }> = [
   { label: 'SADD set', desc: 'Places Amethyst Shards in a Set chest', cmd: 'SADD tags redis minecraft mineflayer' }
 ];
 
+const GUIDED_TOUR: Array<{ prompt: string; cta: string; cmd: string }> = [
+  {
+    prompt: 'New to Redis? Save a labeled key → value into a chest:',
+    cta: 'SET name "Steve"',
+    cmd: 'SET name "Steve"'
+  },
+  {
+    prompt: 'Step 2/3 · Watch all 3 bots store keys at once:',
+    cta: 'MSET a 1 b 2 c 3',
+    cmd: 'MSET a 1 b 2 c 3'
+  },
+  {
+    prompt: 'Step 3/3 · Now ask Minecraft to read it back:',
+    cta: 'GET name',
+    cmd: 'GET name'
+  }
+];
+
+const REDIS_PLAIN_GUIDE: Array<{ action: string; mc: string; cmd: string }> = [
+  { action: 'Save text', mc: 'Drops Paper into a chest', cmd: 'SET greeting "hello"' },
+  { action: 'Read it back', mc: 'Bot walks over & reads the chest', cmd: 'GET greeting' },
+  { action: 'Count +1', mc: 'Stacks Gold Nuggets visually', cmd: 'INCR visits' },
+  { action: 'Save a profile', mc: 'Stores Name Tags in a Barrel', cmd: 'HSET hero role "Builder" level "99"' },
+  { action: 'Run 3 bots at once', mc: 'Steve, Kai & Ari fan out together', cmd: 'MSET k1 Alpha k2 Beta k3 Gamma' }
+];
+
 const WORKER_DOT = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
 
 export function CommandDock({
   disabled,
   running,
   drawerOpen,
+  keyCount,
   traces,
   latestEvent,
   workers,
@@ -39,12 +74,21 @@ export function CommandDock({
   const [histIdx, setHistIdx] = useState(-1);
   const [expandedHistory, setExpandedHistory] = useState(false);
   const [showExamples, setShowExamples] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [showResp, setShowResp] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [tourDismissed, setTourDismissed] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Press '/' anywhere outside inputs to focus the command dock immediately
+  // Press '/' anywhere to focus the dock, or 'Escape' anywhere to close open popovers
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowExamples(false);
+        setShowGuide(false);
+        setExpandedHistory(false);
+        return;
+      }
       if (
         e.key === '/' &&
         document.activeElement?.tagName !== 'INPUT' &&
@@ -58,14 +102,18 @@ export function CommandDock({
     return () => window.removeEventListener('keydown', onGlobalKey);
   }, []);
 
-  const submitCommand = async (raw: string) => {
+  const submitCommand = async (raw: string, advanceTour = false) => {
     const trimmed = raw.trim();
     if (!trimmed || disabled || running) return;
     setShowExamples(false);
+    setShowGuide(false);
     setHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
     setHistIdx(-1);
     setInput('');
     await onExecute(trimmed);
+    if (advanceTour) {
+      setTourStep((s) => s + 1);
+    }
     inputRef.current?.focus();
   };
 
@@ -89,6 +137,7 @@ export function CommandDock({
       }
     } else if (e.key === 'Escape') {
       setShowExamples(false);
+      setShowGuide(false);
       setExpandedHistory(false);
       inputRef.current?.blur();
     }
@@ -97,6 +146,13 @@ export function CommandDock({
   const latestTrace = traces[0] ?? null;
   const activeWorkers = workers.filter((w) => w.status !== 'disconnected');
   const busyWorker = activeWorkers.find((w) => w.status !== 'idle');
+
+  // Show the zero-clutter 1-line guided tour ONLY for a brand-new empty DB (or while stepping through 1..3)
+  const showTourStrip =
+    !disabled &&
+    !tourDismissed &&
+    tourStep < GUIDED_TOUR.length &&
+    (tourStep > 0 || (keyCount === 0 && traces.length === 0));
 
   return (
     <div
@@ -124,6 +180,53 @@ export function CommandDock({
             <span className="truncate font-mono text-[#9b9286]">{latestEvent.summary}</span>
           ) : null}
         </div>
+
+        {/* Progressive-disclosure: Plain-English "What is Redis?" Guide Popover */}
+        {showGuide && (
+          <div className="hud-glass mb-2 overflow-hidden rounded-xl p-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xs font-semibold text-[#faf7f2]">
+                  What is Redis?
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#b8afa4]">
+                  Think of Redis like a wall of labeled lockers. Apps save data by giving it a short{' '}
+                  <span className="font-mono text-[#f5f0e8]">key</span> (label) and a{' '}
+                  <span className="font-mono text-[#f5f0e8]">value</span> (what goes inside). Here,
+                  every locker is a real Minecraft chest or barrel — click any chest in 3D to peek inside.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGuide(false)}
+                aria-label="Close Redis guide"
+                className="rounded-md p-1 text-[#8f867b] transition hover:bg-white/[0.08] hover:text-[#f5f0e8]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="mt-3 divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.07] bg-black/25">
+              {REDIS_PLAIN_GUIDE.map((row) => (
+                <button
+                  key={row.cmd}
+                  type="button"
+                  disabled={disabled || running}
+                  onClick={() => void submitCommand(row.cmd)}
+                  className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-white/[0.06] disabled:opacity-40"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[#f5f0e8]">{row.action}</div>
+                    <div className="text-[11px] text-[#8f867b]">{row.mc}</div>
+                  </div>
+                  <code className="shrink-0 rounded bg-white/[0.07] px-2 py-0.5 font-mono text-[11px] text-red-300">
+                    {row.cmd}
+                  </code>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Progressive-disclosure: Examples menu (only when toggled) */}
         {showExamples && (
@@ -201,7 +304,7 @@ export function CommandDock({
               e.preventDefault();
               void submitCommand(input);
             }}
-            className="flex items-center gap-2 px-4 py-3"
+            className="flex items-center gap-1.5 px-4 py-3"
           >
             <span className="font-mono text-sm font-semibold text-red-400">&gt;</span>
             <input
@@ -214,7 +317,7 @@ export function CommandDock({
               placeholder={
                 disabled
                   ? 'Workers are building your warehouse...'
-                  : 'SET username "Ahmad"  (press / to focus)'
+                  : 'SET name "Steve"  (press / to focus)'
               }
               aria-label="Redis command input"
               className="flex-1 bg-transparent font-mono text-sm text-[#f5f0e8] placeholder:text-[#6f675e] focus:outline-none disabled:opacity-50"
@@ -222,7 +325,27 @@ export function CommandDock({
 
             <button
               type="button"
-              onClick={() => setShowExamples((v) => !v)}
+              onClick={() => {
+                setShowGuide((v) => !v);
+                setShowExamples(false);
+              }}
+              aria-label="What is Redis?"
+              title="New to Redis? Quick plain-English guide"
+              className={`inline-flex items-center justify-center rounded-lg p-1.5 text-xs transition ${
+                showGuide
+                  ? 'bg-white/15 text-[#f5f0e8]'
+                  : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
+              }`}
+            >
+              <Question className="h-4 w-4" weight="duotone" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowExamples((v) => !v);
+                setShowGuide(false);
+              }}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                 showExamples
                   ? 'bg-white/15 text-[#f5f0e8]'
@@ -244,8 +367,31 @@ export function CommandDock({
             </button>
           </form>
 
-          {/* Compact single-line result footer (expands history on demand) */}
-          {latestTrace && (
+          {/* Zero-clutter 1-line beginner tour strip (only when DB is brand new or mid-tour) */}
+          {showTourStrip ? (
+            <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] bg-red-500/[0.07] px-4 py-2 text-xs">
+              <span className="truncate text-[#d6cec3]">{GUIDED_TOUR[tourStep].prompt}</span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={running}
+                  onClick={() => void submitCommand(GUIDED_TOUR[tourStep].cmd, true)}
+                  className="rounded-lg bg-white/12 px-2.5 py-1 font-mono text-[11px] font-medium text-[#faf7f2] transition hover:bg-white/20 disabled:opacity-40"
+                >
+                  {GUIDED_TOUR[tourStep].cta}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTourDismissed(true)}
+                  aria-label="Dismiss beginner guide"
+                  className="rounded p-1 text-[#8f867b] transition hover:text-[#f5f0e8]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          ) : latestTrace ? (
+            /* Compact single-line result footer (expands history on demand) */
             <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] bg-black/25 px-4 py-2 font-mono text-[11px]">
               <div className="flex min-w-0 items-center gap-2">
                 <span className={latestTrace.ok ? 'text-emerald-400' : 'text-red-400'}>
@@ -274,7 +420,7 @@ export function CommandDock({
                 )}
               </button>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </div>
