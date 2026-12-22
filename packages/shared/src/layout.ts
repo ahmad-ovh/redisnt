@@ -242,11 +242,11 @@ export function buildRoomBlueprint(
     });
   });
 
-  // Designated camera position: point_x (looking straight through open South wall)
+  // Designated camera position: point_x (framed cleanly through open South wall)
   const pointX = {
-    position: { x: ox + ROOM_WIDTH / 2, y: oy + 5.8, z: oz + ROOM_DEPTH + 7.5 },
-    target: { x: ox + ROOM_WIDTH / 2, y: oy + 2.0, z: oz + ROOM_DEPTH / 2 - 1.0 },
-    fov: 50
+    position: { x: ox + ROOM_WIDTH / 2, y: oy + 4.6, z: oz + ROOM_DEPTH + 9.4 },
+    target: { x: ox + ROOM_WIDTH / 2, y: oy + 2.0, z: oz + ROOM_DEPTH / 2 - 0.6 },
+    fov: 46
   };
 
   // Top-Down Warehouse Blueprint camera (open ceiling!)

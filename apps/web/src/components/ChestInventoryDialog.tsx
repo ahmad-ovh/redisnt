@@ -3,16 +3,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ContainerSnapshot, SlotItemSnapshot } from '@redisnt/shared';
 import { RefreshCw, X } from 'lucide-react';
-import { ITEM_ICON_META } from '@/lib/textures';
+import { ItemPixelIcon } from './ItemPixelIcon';
 
 interface ChestInventoryDialogProps {
   container: ContainerSnapshot | null;
+  initialSlot?: number | null;
   onClose: () => void;
   onPhysicalInspect: (containerId: string) => Promise<void>;
 }
 
 export function ChestInventoryDialog({
   container,
+  initialSlot = null,
   onClose,
   onPhysicalInspect
 }: ChestInventoryDialogProps) {
@@ -29,11 +31,20 @@ export function ChestInventoryDialog({
       if (!dialog.open) {
         dialog.showModal();
       }
-      setSelectedSlot(container.slots[0] ?? null);
+      setSelectedSlot((prev) => {
+        if (initialSlot !== null) {
+          const exact = container.slots.find((s) => s.slot === initialSlot);
+          if (exact) return exact;
+        }
+        if (prev && container.slots.some((s) => s.slot === prev.slot)) {
+          return container.slots.find((s) => s.slot === prev.slot) ?? null;
+        }
+        return container.slots[0] ?? null;
+      });
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [container]);
+  }, [container, initialSlot]);
 
   // Fallback click-outside dismiss for browsers without native closedby="any"
   useEffect(() => {
@@ -88,21 +99,23 @@ export function ChestInventoryDialog({
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="chest-inspector-title"
       onClose={handleCloseEvent}
-      className="m-auto w-full max-w-2xl rounded-xl border-2 border-slate-700 bg-slate-900 p-0 text-slate-100 shadow-2xl backdrop:bg-slate-950/75 backdrop:backdrop-blur-xs"
+      className="m-auto w-[calc(100vw-2rem)] max-w-xl rounded-2xl border border-white/15 bg-[#151311] p-0 text-[#f3efe8] shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-sm"
     >
       {container && (
         <div className="flex flex-col">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+          <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
             <div>
-              <h1 id="chest-inspector-title" className="font-mono text-base font-bold text-slate-100">
-                {container.label}{' '}
-                <span className="ml-1.5 rounded bg-slate-800 px-2 py-0.5 text-xs font-normal text-cyan-300">
-                  {container.blockKind.toUpperCase()}
+              <div className="flex items-center gap-2">
+                <h1 id="chest-inspector-title" className="font-mono text-sm font-semibold text-[#f5f0e8]">
+                  {container.label}
+                </h1>
+                <span className="rounded-md bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-[#c7bfb5]">
+                  {container.blockKind}
                 </span>
-              </h1>
-              <p className="mt-0.5 font-mono text-xs text-slate-400">
-                World ({container.pos.x}, {container.pos.y}, {container.pos.z}) · {container.usedSlots}/27 slots occupied
+              </div>
+              <p className="mt-0.5 font-mono text-[11px] text-[#8f867b]">
+                xyz ({container.pos.x}, {container.pos.y}, {container.pos.z}) · {container.usedSlots}/27 occupied
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -110,17 +123,17 @@ export function ChestInventoryDialog({
                 type="button"
                 onClick={handlePhysicalRefresh}
                 disabled={inspecting}
-                className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#e7e0d6] transition hover:bg-white/[0.1] disabled:opacity-45"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${inspecting ? 'animate-spin' : ''}`} />
-                {inspecting ? 'Worker Inspecting...' : 'Re-inspect in Minecraft'}
+                {inspecting ? 'Opening...' : 'Re-read in MC'}
               </button>
               <form method="dialog">
                 <button
                   type="submit"
                   autoFocus
                   aria-label="Close container inspector"
-                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+                  className="rounded-lg p-1.5 text-[#8f867b] transition hover:bg-white/[0.08] hover:text-[#f5f0e8]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -128,12 +141,11 @@ export function ChestInventoryDialog({
             </div>
           </div>
 
-          {/* 9x3 Authentic Minecraft Container Grid */}
+          {/* 9x3 Tactile Minecraft Inventory Grid */}
           <div className="p-5">
-            <div className="grid grid-cols-9 gap-1.5 rounded-lg border border-slate-700 bg-slate-950/90 p-3">
+            <div className="grid grid-cols-9 gap-1.5 rounded-xl border border-white/[0.07] bg-[#0e0d0c] p-2.5">
               {Array.from({ length: 27 }, (_, idx) => {
                 const item = slotsByIndex.get(idx);
-                const meta = item ? ITEM_ICON_META[item.itemName] : undefined;
                 const isSelected = selectedSlot?.slot === idx;
 
                 return (
@@ -141,63 +153,65 @@ export function ChestInventoryDialog({
                     key={idx}
                     type="button"
                     onClick={() => setSelectedSlot(item ?? null)}
-                    title={item ? `${item.displayName} (${item.itemName})` : `Empty slot #${idx}`}
-                    className={`relative flex aspect-square flex-col items-center justify-center rounded border-2 text-center transition ${
-                      isSelected
-                        ? 'border-cyan-400 bg-slate-800 ring-2 ring-cyan-400/30'
-                        : item
-                          ? 'border-slate-700 bg-slate-800/80 hover:border-slate-500'
-                          : 'border-slate-800/80 bg-slate-900/60 hover:border-slate-700'
+                    aria-label={
+                      item
+                        ? `Slot ${idx}: ${item.displayName} (${item.itemName}${item.count > 1 ? ` x${item.count}` : ''})`
+                        : `Empty slot ${idx}`
+                    }
+                    title={item ? `${item.displayName} (minecraft:${item.itemName})` : `Slot #${idx} (empty)`}
+                    className={`relative flex aspect-square items-center justify-center rounded-md transition ${
+                      isSelected ? 'mc-slot-active' : 'mc-slot'
                     }`}
                   >
-                    <span className="absolute left-1 top-0.5 font-mono text-[9px] text-slate-500">
-                      {idx}
-                    </span>
                     {item ? (
                       <>
-                        <span
-                          className="text-xl leading-none"
-                          style={{ color: meta?.color ?? '#e2e8f0' }}
-                        >
-                          {meta?.glyph ?? '■'}
-                        </span>
+                        <ItemPixelIcon itemName={item.itemName} size={28} />
                         {item.count > 1 && (
-                          <span className="absolute bottom-0.5 right-1 rounded bg-slate-950/85 px-1 font-mono text-[10px] font-bold text-amber-300">
+                          <span className="absolute bottom-0.5 right-1 font-mono text-[10px] font-bold text-[#fde047] drop-shadow-[0_1px_1px_rgba(0,0,0,0.95)]">
                             {item.count}
                           </span>
                         )}
                       </>
-                    ) : null}
+                    ) : (
+                      <span className="font-mono text-[9px] text-[#3f3a35]">{idx}</span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            {/* Selected Slot NBT / Redis Inspector */}
-            <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/80 p-3.5">
+            {/* Authentic Minecraft-style NBT Tooltip Card */}
+            <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#0f0e0d] p-3.5">
               {selectedSlot ? (
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-semibold text-amber-300">
-                      Slot #{selectedSlot.slot} — {selectedSlot.displayName}
-                    </span>
-                    <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-                      minecraft:{selectedSlot.itemName} ×{selectedSlot.count}
+                <div className="space-y-1.5 font-mono text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ItemPixelIcon itemName={selectedSlot.itemName} size={18} />
+                      <span className="font-semibold text-[#fbbf24]">
+                        {selectedSlot.displayName}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-[#8f867b]">
+                      slot #{selectedSlot.slot} · minecraft:{selectedSlot.itemName}
+                      {selectedSlot.count > 1 ? ` ×${selectedSlot.count}` : ''}
                     </span>
                   </div>
+
                   {selectedSlot.redisKey && (
-                    <div className="font-mono text-slate-300">
-                      <span className="text-slate-500">Redis Key:</span> {selectedSlot.redisKey}{' '}
-                      <span className="ml-2 text-slate-500">Type:</span>{' '}
-                      <span className="uppercase text-cyan-300">{selectedSlot.redisType}</span>
+                    <div className="text-[11px] text-[#b8afa4]">
+                      key <span className="text-[#f5f0e8]">{selectedSlot.redisKey}</span>
+                      {' · '}
+                      type <span className="uppercase text-red-400">{selectedSlot.redisType}</span>
                     </div>
                   )}
+
                   {selectedSlot.previewValue !== undefined && (
-                    <div className="break-all rounded bg-slate-900 p-2 font-mono text-emerald-300">
+                    <div className="max-h-24 overflow-y-auto break-all rounded-lg bg-black/40 p-2.5 text-[11px] text-emerald-300">
                       {selectedSlot.previewValue}
                     </div>
                   )}
-                  <div className="pt-1 font-mono text-[11px] text-slate-400">
+
+                  <div className="space-y-0.5 pt-1 text-[11px] text-[#8f867b]">
                     {selectedSlot.lore
                       .filter((line) => !line.startsWith('R1:'))
                       .map((line, i) => (
@@ -206,8 +220,8 @@ export function ChestInventoryDialog({
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-400">
-                  Select any occupied slot above to inspect its real Minecraft NBT display name, lore, and Redis payload.
+                <p className="font-mono text-xs text-[#78716c]">
+                  Click any occupied slot above to inspect its vanilla Minecraft NBT item &amp; Redis payload.
                 </p>
               )}
             </div>

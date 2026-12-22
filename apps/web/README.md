@@ -4,11 +4,12 @@ Vercel-ready Next.js (App Router) + Tailwind CSS + Three.js interactive 3D playg
 
 ## Features
 
-* **Real-Event-Driven 3D Warehouse (`Warehouse3DView.tsx`)**: Renders live block placements during room construction, articulated Mineflayer worker avatars interpolated from real coordinates, hinged chest lids that open on real `container_opened` events, and raycasted click-to-inspect containers.
-* **Camera Modes**: Opens at the database's registered `point_x` (looking directly through the open South wall) with a one-click toggle to **Top-Down Blueprint View** and free OrbitControls.
-* **Crisp 16×16 Procedural Pixel Textures (`lib/textures.ts`)**: Uses `THREE.NearestFilter` pixel art textures with automatic override support via `public/textures/custom/`.
-* **Native `<dialog>` Chest Inspector (`ChestInventoryDialog.tsx`)**: Authentic 9×3 Minecraft container grid displaying real decoded NBT names, lore, stack counts, Redis keys/types, and a physical "Re-inspect in Minecraft" trigger.
-* **Developer Tools**: RESP2 Command Terminal (with command history, parallel `MSET` presets, and raw RESP2 wire-frame toggle), Database Explorer, Live Operations Feed, Chronological Execution Timeline (`queueMs`/`travelMs`/`containerMs`/`persistenceMs`), 2D Overhead Storage Map, 24h Expiry Countdown, Cold Reconstruct button, and JSON/RESP Export.
+* **Full-Bleed 3D Warehouse Stage (`Warehouse3DView.tsx`)**: 100% viewport spatial canvas with warm diorama lighting, live block placements during room construction, articulated Mineflayer worker avatars interpolated from real coordinates, hinged chest lids that open on real `container_opened` events, cursor hover tooltips, and raycasted click-to-inspect containers.
+* **Choreographed Camera Modes**: Opens at the database's registered `point_x` (looking directly through the open South wall) with smooth `lerp` transitions to **Top-Down View** and free OrbitControls.
+* **Crisp 16×16 Procedural Pixel Textures (`lib/textures.ts`) & SVG Pixel Sprites (`ItemPixelIcon.tsx`)**: Uses `THREE.NearestFilter` block textures (with manifest-driven override support via `public/textures/custom/manifest.json`) and crisp pixel-art SVG item icons.
+* **Minimal Floating Command Dock (`CommandDock.tsx`)**: Press `/` to focus, run Redis commands, open on-demand example snippets, or expand full command history & raw RESP2 wire frames.
+* **Progressive-Disclosure Inspector Drawer (`InspectorDrawer.tsx`)**: Stays closed by default so the 3D warehouse breathes; opens on demand to filter Keys, inspect Mineflayer physical activity & command execution timings, or view the 2D warehouse blueprint map.
+* **Native `<dialog>` Chest & Barrel Inspector (`ChestInventoryDialog.tsx`)**: Authentic tactile 9×3 Minecraft container grid displaying real decoded NBT names, lore, stack counts, Redis keys/types, and a physical "Re-read in MC" trigger.
 
 ## Environment Variables
 

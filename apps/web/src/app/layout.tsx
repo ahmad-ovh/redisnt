@@ -1,10 +1,23 @@
 import type { Metadata } from 'next';
+import { Space_Grotesk, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  variable: '--font-sans',
+  display: 'swap'
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-mono',
+  display: 'swap'
+});
+
 export const metadata: Metadata = {
-  title: "Redisn't — Redis, but it's Minecraft's problem now",
+  title: "Redisn't — Redis, backed by Minecraft",
   description:
-    'A Redis implementation rebuilt from scratch using Minecraft chests and barrels as the authoritative physical storage medium, operated by autonomous Mineflayer workers.'
+    'Redis rebuilt from scratch using Minecraft chests and barrels as the authoritative physical storage medium, operated by autonomous Mineflayer workers.'
 };
 
 export default function RootLayout({
@@ -13,8 +26,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className="bg-slate-950 text-slate-100 antialiased">{children}</body>
+    <html lang="en" className={`${spaceGrotesk.variable} ${jetbrainsMono.variable} dark`}>
+      <body className="bg-[#0c0b0a] font-sans text-[#f3efe8] antialiased">{children}</body>
     </html>
   );
 }

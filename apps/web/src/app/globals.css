@@ -4,13 +4,43 @@
 
 :root {
   color-scheme: dark;
-  accent-color: #06b6d4;
-  scrollbar-color: #475569 #0f172a;
+  accent-color: #ef4444;
+  scrollbar-color: #3f3a35 #141210;
 }
 
 ::selection {
-  background-color: #0891b2;
-  color: #f8fafc;
+  background-color: rgba(239, 68, 68, 0.35);
+  color: #faf7f2;
+}
+
+/* Frosted obsidian HUD surface */
+.hud-glass {
+  background: rgba(16, 14, 12, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(245, 238, 228, 0.1);
+  box-shadow:
+    0 12px 36px -8px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Tactile recessed Minecraft inventory slot */
+.mc-slot {
+  background: #1b1917;
+  box-shadow:
+    inset 2px 2px 0 rgba(0, 0, 0, 0.65),
+    inset -1.5px -1.5px 0 rgba(255, 255, 255, 0.08);
+}
+
+.mc-slot:hover {
+  background: #282420;
+}
+
+.mc-slot-active {
+  background: #2c2521;
+  box-shadow:
+    inset 0 0 0 2px #ef4444,
+    0 0 12px rgba(239, 68, 68, 0.25);
 }
 
 /* Native <dialog> scroll containment per Modern Web Guidance */

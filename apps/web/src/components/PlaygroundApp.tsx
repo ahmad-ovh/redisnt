@@ -1,25 +1,23 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  CommandTrace,
-  ContainerSnapshot,
-  DatabaseStateSnapshot,
-  DatabaseStatus,
-  KeyRecordSummary,
-  OperationEvent,
-  PlacedBlockSnapshot,
-  ServerToClientMessage,
-  WorkerSnapshot
+import {
+  buildRoomBlueprint,
+  type CommandTrace,
+  type ContainerSnapshot,
+  type DatabaseStateSnapshot,
+  type DatabaseStatus,
+  type KeyRecordSummary,
+  type OperationEvent,
+  type PlacedBlockSnapshot,
+  type ServerToClientMessage,
+  type WorkerSnapshot
 } from '@redisnt/shared';
 import {
-  Activity,
-  Box,
   Clock,
-  Database,
   Download,
   Layers,
-  Map as MapIcon,
+  MoreHorizontal,
   RefreshCw,
   RotateCcw,
   Trash2
@@ -35,27 +33,17 @@ import {
   recoverRegion,
   triggerReconstruct
 } from '@/lib/api';
-import { Warehouse3DView } from './Warehouse3DView';
+import { Warehouse3DView, type CameraMode } from './Warehouse3DView';
 import { ChestInventoryDialog } from './ChestInventoryDialog';
-import { CommandTerminal } from './CommandTerminal';
-import { StorageMap2D } from './StorageMap2D';
-
-type InspectorTab = 'explorer' | 'ops' | 'timeline' | 'map';
+import { CommandDock } from './CommandDock';
+import { InspectorDrawer, type DrawerTab } from './InspectorDrawer';
 
 function formatCountdown(expiresAt: number): string {
   const rem = Math.max(0, expiresAt - Date.now());
   const h = Math.floor(rem / 3_600_000);
   const m = Math.floor((rem % 3_600_000) / 60_000);
-  const s = Math.floor((rem % 60_000) / 1000);
-  return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  return `${h}h ${String(m).padStart(2, '0')}m`;
 }
-
-const TYPE_BADGE: Record<string, string> = {
-  string: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
-  list: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-  hash: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
-  set: 'bg-purple-500/20 text-purple-300 border-purple-500/40'
-};
 
 export function PlaygroundApp() {
   const [snapshot, setSnapshot] = useState<DatabaseStateSnapshot | null>(null);
@@ -64,16 +52,50 @@ export function PlaygroundApp() {
   const [runningCmd, setRunningCmd] = useState(false);
   const [reconstructing, setReconstructing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<InspectorTab>('explorer');
+
+  // Calm progressive-disclosure UI state
+  const [cameraMode, setCameraMode] = useState<CameraMode>('point_x');
+  const [cameraResetNonce, setCameraResetNonce] = useState(0);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('keys');
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const [selectedContainerId, setSelectedContainerId] = useState<string | null>(null);
   const [dialogContainerId, setDialogContainerId] = useState<string | null>(null);
+  const [dialogInitialSlot, setDialogInitialSlot] = useState<number | null>(null);
   const [activeOpenContainers, setActiveOpenContainers] = useState<Set<string>>(new Set());
-  const [countdown, setCountdown] = useState('--h --m --s');
+  const [countdown, setCountdown] = useState('--');
   const [wsConnected, setWsConnected] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
-  // Connect live WebSocket stream for a given database ID
+  // Ambient architectural preview blueprint for landing screen (before DB exists)
+  const previewScene = useMemo(() => {
+    const bp = buildRoomBlueprint(0);
+    const blocks: PlacedBlockSnapshot[] = bp.blocks.map((b) => ({
+      x: b.pos.x,
+      y: b.pos.y,
+      z: b.pos.z,
+      block: b.block,
+      facing: b.facing
+    }));
+    return { blueprint: bp, blocks };
+  }, []);
+
+  // Close workspace menu on outside click
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
+
+  // Connect live WebSocket stream
   const connectWebSocket = useCallback((dbId: string) => {
     if (wsRef.current) {
       wsRef.current.close();
@@ -118,7 +140,10 @@ export function PlaygroundApp() {
               return {
                 ...prev,
                 workers: nextWorkers,
-                stats: { ...prev.stats, activeWorkers: nextWorkers.filter((w) => w.status !== 'disconnected').length }
+                stats: {
+                  ...prev.stats,
+                  activeWorkers: nextWorkers.filter((w) => w.status !== 'disconnected').length
+                }
               };
             });
             break;
@@ -180,7 +205,10 @@ export function PlaygroundApp() {
           }
 
           case 'status_update': {
-            const st = msg.payload as { status: DatabaseStatus; buildProgress: { placed: number; total: number } };
+            const st = msg.payload as {
+              status: DatabaseStatus;
+              buildProgress: { placed: number; total: number };
+            };
             setSnapshot((prev) =>
               prev ? { ...prev, status: st.status, buildProgress: st.buildProgress } : prev
             );
@@ -217,13 +245,12 @@ export function PlaygroundApp() {
     };
   }, [connectWebSocket]);
 
-  // Update expiry countdown every second
   useEffect(() => {
     if (!snapshot) return;
     setCountdown(formatCountdown(snapshot.expiresAt));
     const timer = setInterval(() => {
       setCountdown(formatCountdown(snapshot.expiresAt));
-    }, 1000);
+    }, 30_000);
     return () => clearInterval(timer);
   }, [snapshot?.expiresAt]);
 
@@ -268,8 +295,9 @@ export function PlaygroundApp() {
     }
   };
 
-  const handleInspectContainer = async (containerId: string) => {
+  const handleSelectContainer = (containerId: string, slot?: number) => {
     setSelectedContainerId(containerId);
+    setDialogInitialSlot(typeof slot === 'number' ? slot : null);
     setDialogContainerId(containerId);
   };
 
@@ -287,6 +315,7 @@ export function PlaygroundApp() {
 
   const handleReconstruct = async () => {
     if (!snapshot) return;
+    setMenuOpen(false);
     setReconstructing(true);
     setErrorMsg(null);
     try {
@@ -301,6 +330,7 @@ export function PlaygroundApp() {
 
   const handleResetDatabase = async () => {
     if (!snapshot) return;
+    setMenuOpen(false);
     setErrorMsg(null);
     try {
       await deleteDatabase(snapshot.dbId);
@@ -308,6 +338,7 @@ export function PlaygroundApp() {
       setSnapshot(null);
       setSelectedContainerId(null);
       setDialogContainerId(null);
+      setDrawerOpen(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
@@ -320,81 +351,78 @@ export function PlaygroundApp() {
 
   if (loadingSession) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
-        <div className="flex items-center gap-3 font-mono text-sm">
-          <RefreshCw className="h-4 w-4 animate-spin text-cyan-400" />
-          Connecting to Redisn&apos;t Engine...
+      <main className="flex h-screen w-screen items-center justify-center bg-[#0c0b0a] text-[#a8a095]">
+        <div className="flex items-center gap-2.5 font-mono text-xs">
+          <RefreshCw className="h-3.5 w-3.5 animate-spin text-red-400" />
+          Connecting to Redisn&apos;t…
         </div>
       </main>
     );
   }
 
-  // Onboarding / Provisioning Screen
+  // Calm, editorial spatial landing — live 3D warehouse slowly orbiting behind one clear action
   if (!snapshot) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-6 py-12 text-slate-100">
-        <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-2xl">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 font-mono text-xs text-cyan-300">
-            <Box className="h-3.5 w-3.5" />
-            Vanilla / PaperMC 1.20.4 · Zero Plugins · Mineflayer Workers
+      <main className="relative h-screen w-screen overflow-hidden bg-[#0c0b0a]">
+        <div className="absolute inset-0 opacity-60">
+          <Warehouse3DView
+            blueprint={previewScene.blueprint}
+            placedBlocks={previewScene.blocks}
+            containers={[]}
+            workers={[]}
+            cameraMode="point_x"
+            cameraResetNonce={0}
+            selectedContainerId={null}
+            activeOpenContainers={new Set()}
+            ambientPreview
+          />
+        </div>
+
+        {/* Soft radial vignette so foreground text stays effortless to read */}
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(12,11,10,0.45)_0%,rgba(12,11,10,0.9)_75%)]" />
+
+        <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center">
+          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1 font-mono text-[11px] text-[#c7bfb5] backdrop-blur-md">
+            <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+            PaperMC 1.20.4 · Zero Plugins · Mineflayer Workers
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-white">
+
+          <h1 className="text-5xl font-bold tracking-tight text-[#faf7f2] sm:text-6xl">
             Redisn&apos;t
           </h1>
-          <p className="mt-2 text-base text-slate-300">
-            Redis rebuilt from scratch where <span className="font-semibold text-cyan-300">Minecraft chests &amp; barrels are the authoritative storage medium</span>. Three Creative-mode Mineflayer workers construct your isolated open-wall warehouse live and physically execute every Redis command.
+
+          <p className="mt-3 max-w-md text-base leading-relaxed text-[#b8afa4]">
+            Redis rebuilt from scratch where real Minecraft chests and barrels hold your data.
           </p>
 
-          <div className="mt-6 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-3">
-              <div className="font-mono font-semibold text-cyan-300">Real Physical Storage</div>
-              <p className="mt-1 text-slate-400">
-                Paper (Strings), Gold Nuggets (Integers), Emeralds (Lists), Name Tags in Barrels (Hashes), Amethyst (Sets), Books (Overflow).
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-3">
-              <div className="font-mono font-semibold text-emerald-300">3 Parallel Workers</div>
-              <p className="mt-1 text-slate-400">
-                Run <code className="text-slate-200">MSET</code> and watch 3 bots navigate to different hash-bucket chests simultaneously.
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-3">
-              <div className="font-mono font-semibold text-amber-300">Cold Restart Recovery</div>
-              <p className="mt-1 text-slate-400">
-                Restart the Node.js engine anytime — workers scan your chests and reconstruct 100% of your keys from Minecraft.
-              </p>
-            </div>
-          </div>
-
           {errorMsg && (
-            <div className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 font-mono text-xs text-rose-300">
+            <div className="mt-5 max-w-md rounded-xl border border-red-500/30 bg-red-950/60 px-4 py-2.5 font-mono text-xs text-red-200">
               {errorMsg}
             </div>
           )}
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
             <button
               type="button"
               onClick={handleProvision}
               disabled={provisioning}
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
+              className="rounded-xl bg-red-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-red-950/50 transition hover:bg-red-400 disabled:opacity-50"
             >
-              <Database className="h-4 w-4" />
-              {provisioning ? 'Spawning 3 Workers...' : 'Create My Minecraft Database'}
+              {provisioning ? 'Spawning 3 workers…' : 'Build My Database'}
             </button>
+
             <button
               type="button"
               onClick={handleRecoverRegion0}
               disabled={provisioning}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-3 text-sm font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+              className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-sm font-medium text-[#e7e0d6] backdrop-blur-md transition hover:bg-white/10 disabled:opacity-50"
             >
-              <RotateCcw className="h-4 w-4" />
-              Recover Region #0 from World
+              Recover Region #0
             </button>
           </div>
 
-          <p className="mt-4 font-mono text-[11px] text-slate-500">
-            Anonymous session cookie · Ephemeral 24h region lifecycle · Export JSON or RESP anytime
+          <p className="mt-6 font-mono text-[11px] text-[#78716c]">
+            3 workers construct your open-wall room live · 24h ephemeral session
           </p>
         </div>
       </main>
@@ -406,266 +434,209 @@ export function PlaygroundApp() {
     : 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
-      {/* Top Status Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/90 px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 font-mono text-base font-bold text-white">
-            <Database className="h-4 w-4 text-cyan-400" />
-            <span>Redisn&apos;t</span>
-          </div>
-          <span className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-xs text-cyan-300">
-            {snapshot.dbId} · Region #{snapshot.regionIndex}
+    <main className="relative h-screen w-screen overflow-hidden bg-[#0c0b0a] text-[#f3efe8]">
+      {/* 100% Full-Bleed Living 3D Warehouse Stage */}
+      <div className="absolute inset-0">
+        <Warehouse3DView
+          blueprint={snapshot.blueprint}
+          placedBlocks={snapshot.placedBlocks}
+          containers={snapshot.containers}
+          workers={snapshot.workers}
+          cameraMode={cameraMode}
+          cameraResetNonce={cameraResetNonce}
+          selectedContainerId={selectedContainerId}
+          activeOpenContainers={activeOpenContainers}
+          onSelectContainer={handleSelectContainer}
+        />
+      </div>
+
+      {/* Minimal Top-Left Brand & Status Pill */}
+      <div className="pointer-events-none fixed left-4 top-4 z-20 flex items-center gap-2">
+        <div className="hud-glass pointer-events-auto flex items-center gap-2.5 rounded-xl px-3.5 py-2">
+          <span className="h-2.5 w-2.5 rounded-xs bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.65)]" />
+          <span className="text-sm font-semibold tracking-tight text-[#faf7f2]">Redisn&apos;t</span>
+          <span className="text-white/20">/</span>
+          <span className="font-mono text-xs text-[#b8afa4]">{snapshot.dbId}</span>
+          <span className="inline-flex items-center gap-1.5 pl-1 font-mono text-[11px]">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                snapshot.status === 'ready' && wsConnected
+                  ? 'bg-emerald-400'
+                  : snapshot.status === 'error'
+                    ? 'bg-red-500'
+                    : 'animate-pulse bg-amber-400'
+              }`}
+            />
+            <span className="text-[#9b9286]">
+              {snapshot.status === 'building'
+                ? `Building ${buildPct}%`
+                : snapshot.status === 'recovering'
+                  ? 'Scanning MC…'
+                  : 'Live'}
+            </span>
           </span>
-          <span
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase ${
-              snapshot.status === 'ready'
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : snapshot.status === 'error'
-                  ? 'bg-rose-500/20 text-rose-300'
-                  : 'bg-amber-500/20 text-amber-300'
+        </div>
+
+        {errorMsg && (
+          <div className="pointer-events-auto rounded-xl border border-red-500/35 bg-red-950/85 px-3 py-2 font-mono text-xs text-red-200 backdrop-blur-md">
+            {errorMsg}
+          </div>
+        )}
+      </div>
+
+      {/* Minimal Top-Right Controls: Camera Toggle + Inspector Drawer + Workspace Menu */}
+      <div className="fixed right-4 top-4 z-20 flex items-center gap-2">
+        {/* Smooth Camera Mode Pill */}
+        <div className="hud-glass flex items-center rounded-xl p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setCameraMode('point_x');
+              setCameraResetNonce((n) => n + 1);
+            }}
+            className={`rounded-lg px-2.5 py-1 font-medium transition ${
+              cameraMode === 'point_x'
+                ? 'bg-white/14 text-[#faf7f2]'
+                : 'text-[#8f867b] hover:text-[#e7e0d6]'
             }`}
           >
-            {snapshot.status === 'building' ? `Building ${buildPct}%` : snapshot.status}
-          </span>
-          <span className="hidden font-mono text-[11px] text-slate-400 md:inline">
-            WS: {wsConnected ? 'LIVE' : 'RECONNECTING'}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-slate-300">
-            <Clock className="h-3.5 w-3.5 text-amber-400" />
-            <span>Expires: {countdown}</span>
-          </div>
-
+            Point X
+          </button>
           <button
             type="button"
-            onClick={handleReconstruct}
-            disabled={reconstructing || snapshot.status !== 'ready'}
-            className="flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
-            title="Wipe in-memory directory and rebuild from Minecraft chests & barrels"
+            onClick={() => {
+              setCameraMode('top_down');
+              setCameraResetNonce((n) => n + 1);
+            }}
+            className={`rounded-lg px-2.5 py-1 font-medium transition ${
+              cameraMode === 'top_down'
+                ? 'bg-white/14 text-[#faf7f2]'
+                : 'text-[#8f867b] hover:text-[#e7e0d6]'
+            }`}
           >
-            <RotateCcw className={`h-3.5 w-3.5 ${reconstructing ? 'animate-spin' : ''}`} />
-            Reconstruct
+            Top
           </button>
+        </div>
 
-          <a
-            href={getExportUrl(snapshot.dbId, 'json')}
-            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 transition hover:bg-slate-700"
-          >
-            <Download className="h-3.5 w-3.5" />
-            JSON
-          </a>
-          <a
-            href={getExportUrl(snapshot.dbId, 'resp')}
-            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 transition hover:bg-slate-700"
-          >
-            <Download className="h-3.5 w-3.5" />
-            RESP
-          </a>
+        {/* Progressive Disclosure Inspector Drawer Trigger */}
+        <button
+          type="button"
+          onClick={() => setDrawerOpen((v) => !v)}
+          className={`hud-glass inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition ${
+            drawerOpen
+              ? 'border-red-500/50 text-[#faf7f2]'
+              : 'text-[#d6cec3] hover:text-[#faf7f2]'
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5 text-red-400" />
+          <span>Keys</span>
+          <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-[#f5f0e8]">
+            {snapshot.keys.length}
+          </span>
+        </button>
 
+        {/* Quiet Overflow Menu for Secondary Lifecycle Actions */}
+        <div ref={menuRef} className="relative">
           <button
             type="button"
-            onClick={handleResetDatabase}
-            className="flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 font-medium text-rose-300 transition hover:bg-rose-500/20"
-            title="Clear this database region in Minecraft"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="Database actions"
+            className="hud-glass rounded-xl p-2 text-[#b8afa4] transition hover:text-[#faf7f2]"
           >
-            <Trash2 className="h-3.5 w-3.5" />
-            Reset
+            <MoreHorizontal className="h-4 w-4" />
           </button>
-        </div>
-      </header>
 
-      {errorMsg && (
-        <div className="border-b border-rose-500/40 bg-rose-950/70 px-4 py-1.5 font-mono text-xs text-rose-200">
-          Error: {errorMsg}
-        </div>
-      )}
+          {menuOpen && (
+            <div className="hud-glass absolute right-0 mt-2 w-56 overflow-hidden rounded-xl p-1.5 text-xs">
+              <div className="flex items-center justify-between px-2.5 py-1.5 font-mono text-[11px] text-[#8f867b]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3 w-3 text-amber-400" />
+                  Expires in
+                </span>
+                <span className="text-[#d6cec3]">{countdown}</span>
+              </div>
+              <div className="my-1 border-t border-white/[0.07]" />
 
-      {/* Main Responsive Split Grid */}
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12">
-        {/* Left Column: 3D Warehouse View + Command Terminal */}
-        <section className="flex min-h-0 flex-col gap-3 lg:col-span-7">
-          <div className="relative h-[360px] lg:h-auto lg:min-h-[300px] lg:flex-[3]">
-            <Warehouse3DView
-              blueprint={snapshot.blueprint}
-              placedBlocks={snapshot.placedBlocks}
-              containers={snapshot.containers}
-              workers={snapshot.workers}
-              selectedContainerId={selectedContainerId}
-              activeOpenContainers={activeOpenContainers}
-              onSelectContainer={handleInspectContainer}
-            />
-          </div>
-          <div className="h-[280px] lg:h-auto lg:min-h-[220px] lg:flex-[2]">
-            <CommandTerminal
-              disabled={snapshot.status !== 'ready'}
-              running={runningCmd}
-              traces={snapshot.recentTraces}
-              onExecute={handleExecuteCommand}
-            />
-          </div>
-        </section>
-
-        {/* Right Column: Explorer / Live Ops / Execution Timeline / 2D Storage Map */}
-        <aside className="flex min-h-[360px] flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/50 lg:col-span-5 lg:min-h-0">
-          <nav className="grid grid-cols-4 border-b border-slate-800 bg-slate-900 text-xs font-medium">
-            {(
-              [
-                { id: 'explorer', label: `Keys (${snapshot.keys.length})`, icon: Layers },
-                { id: 'ops', label: 'Live Ops', icon: Activity },
-                { id: 'timeline', label: 'Timeline', icon: Clock },
-                { id: 'map', label: '2D Map', icon: MapIcon }
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
               <button
-                key={id}
                 type="button"
-                onClick={() => setActiveTab(id)}
-                className={`flex items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 transition ${
-                  activeTab === id
-                    ? 'border-cyan-400 bg-slate-950/60 text-cyan-300'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
+                onClick={handleReconstruct}
+                disabled={reconstructing || snapshot.status !== 'ready'}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#e7e0d6] transition hover:bg-white/[0.07] disabled:opacity-40"
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
+                <RotateCcw className={`h-3.5 w-3.5 ${reconstructing ? 'animate-spin' : ''}`} />
+                Reconstruct from Minecraft
               </button>
-            ))}
-          </nav>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {activeTab === 'explorer' && (
-              <div className="space-y-2">
-                {snapshot.keys.length === 0 ? (
-                  <p className="py-8 text-center font-mono text-xs text-slate-500">
-                    No keys stored yet. Run a command in the terminal to write items into Minecraft chests &amp; barrels.
-                  </p>
-                ) : (
-                  snapshot.keys.map((k) => (
-                    <button
-                      key={k.key}
-                      type="button"
-                      onClick={() => handleInspectContainer(k.containerId)}
-                      className="w-full rounded-lg border border-slate-800 bg-slate-950/80 p-3 text-left transition hover:border-cyan-500/60"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-mono text-xs font-semibold text-white">
-                          {k.key}
-                        </span>
-                        <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                            TYPE_BADGE[k.type] ?? 'border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          {k.type}
-                        </span>
-                      </div>
-                      <div className="mt-1 truncate font-mono text-xs text-emerald-300">
-                        {k.preview}
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
-                        <span>Container: {k.containerId}</span>
-                        <span>Slot{k.slots.length > 1 ? 's' : ''}: #{k.slots.join(', #')}</span>
-                        <span>Item: {k.itemKind}</span>
-                        {k.ttlMs !== null && (
-                          <span className="text-amber-300">TTL: {Math.ceil(k.ttlMs / 1000)}s</span>
-                        )}
-                      </div>
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
+              <a
+                href={getExportUrl(snapshot.dbId, 'json')}
+                onClick={() => setMenuOpen(false)}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[#e7e0d6] transition hover:bg-white/[0.07]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export JSON
+              </a>
 
-            {activeTab === 'ops' && (
-              <div className="space-y-1.5 font-mono text-[11px]">
-                {snapshot.recentEvents.length === 0 ? (
-                  <p className="py-8 text-center text-slate-500">Waiting for real Mineflayer events...</p>
-                ) : (
-                  snapshot.recentEvents.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="rounded-md border border-slate-800/90 bg-slate-950/80 px-2.5 py-1.5"
-                    >
-                      <div className="flex items-center justify-between text-[10px] text-slate-500">
-                        <span className="font-semibold uppercase text-cyan-400">{ev.stage}</span>
-                        <span>{new Date(ev.timestamp).toLocaleTimeString()}</span>
-                      </div>
-                      <div className="mt-0.5 text-slate-200">{ev.summary}</div>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
+              <a
+                href={getExportUrl(snapshot.dbId, 'resp')}
+                onClick={() => setMenuOpen(false)}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[#e7e0d6] transition hover:bg-white/[0.07]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export RESP2
+              </a>
 
-            {activeTab === 'timeline' && (
-              <div className="space-y-3 font-mono text-xs">
-                {snapshot.recentTraces.length === 0 ? (
-                  <p className="py-8 text-center text-slate-500">No command executions recorded yet.</p>
-                ) : (
-                  snapshot.recentTraces.map((tr) => (
-                    <div
-                      key={tr.traceId}
-                      className="rounded-lg border border-slate-800 bg-slate-950/80 p-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-cyan-300">{tr.rawCommand}</span>
-                        <span className={tr.ok ? 'text-emerald-400' : 'text-rose-400'}>
-                          {tr.timing.totalMs}ms
-                        </span>
-                      </div>
-                      <div className="mt-1.5 grid grid-cols-4 gap-1.5 text-[10px] text-slate-400">
-                        <div className="rounded bg-slate-900 p-1.5">
-                          <div className="text-slate-500">Queue</div>
-                          <div className="text-slate-200">{tr.timing.queueMs}ms</div>
-                        </div>
-                        <div className="rounded bg-slate-900 p-1.5">
-                          <div className="text-slate-500">Travel</div>
-                          <div className="text-slate-200">{tr.timing.travelMs}ms</div>
-                        </div>
-                        <div className="rounded bg-slate-900 p-1.5">
-                          <div className="text-slate-500">Chest</div>
-                          <div className="text-slate-200">{tr.timing.containerMs}ms</div>
-                        </div>
-                        <div className="rounded bg-slate-900 p-1.5">
-                          <div className="text-slate-500">Persist</div>
-                          <div className="text-slate-200">{tr.timing.persistenceMs}ms</div>
-                        </div>
-                      </div>
-                      <div className="mt-2 space-y-1 border-l-2 border-slate-800 pl-2 text-[10px] text-slate-400">
-                        {tr.events.map((e) => (
-                          <div key={e.id}>
-                            <span className="text-cyan-400">[{e.stage}]</span> {e.summary}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
+              <div className="my-1 border-t border-white/[0.07]" />
 
-            {activeTab === 'map' && (
-              <StorageMap2D
-                blueprint={snapshot.blueprint}
-                containers={snapshot.containers}
-                workers={snapshot.workers}
-                selectedContainerId={selectedContainerId}
-                onSelectContainer={handleInspectContainer}
-              />
-            )}
-          </div>
-        </aside>
-      </main>
+              <button
+                type="button"
+                onClick={handleResetDatabase}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-red-400 transition hover:bg-red-500/15"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Reset Warehouse
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
 
-      {/* Native <dialog> Minecraft Chest / Barrel Live Slot Inspector */}
+      {/* Progressive-Disclosure Slide-Over Right Drawer (Closed by Default!) */}
+      <InspectorDrawer
+        open={drawerOpen}
+        tab={drawerTab}
+        onTabChange={setDrawerTab}
+        onClose={() => setDrawerOpen(false)}
+        keys={snapshot.keys}
+        traces={snapshot.recentTraces}
+        events={snapshot.recentEvents}
+        blueprint={snapshot.blueprint}
+        containers={snapshot.containers}
+        workers={snapshot.workers}
+        selectedContainerId={selectedContainerId}
+        onSelectContainer={handleSelectContainer}
+      />
+
+      {/* Bottom-Center Spotlight Command Dock */}
+      <CommandDock
+        disabled={snapshot.status !== 'ready'}
+        running={runningCmd}
+        drawerOpen={drawerOpen}
+        traces={snapshot.recentTraces}
+        latestEvent={snapshot.recentEvents[0] ?? null}
+        workers={snapshot.workers}
+        onExecute={handleExecuteCommand}
+      />
+
+      {/* Native <dialog> Tactile Minecraft Chest / Barrel Inspector */}
       <ChestInventoryDialog
         container={activeDialogContainer}
-        onClose={() => setDialogContainerId(null)}
+        initialSlot={dialogInitialSlot}
+        onClose={() => {
+          setDialogContainerId(null);
+          setDialogInitialSlot(null);
+        }}
         onPhysicalInspect={handlePhysicalInspect}
       />
-    </div>
+    </main>
   );
 }

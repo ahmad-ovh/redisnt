@@ -11,41 +11,55 @@ import type {
 } from '@redisnt/shared';
 import { getBlockTexture } from '@/lib/textures';
 
+export type CameraMode = 'point_x' | 'top_down';
+
 interface Warehouse3DViewProps {
   blueprint: RoomBlueprint;
   placedBlocks: PlacedBlockSnapshot[];
   containers: ContainerSnapshot[];
   workers: WorkerSnapshot[];
+  cameraMode: CameraMode;
+  cameraResetNonce: number;
   selectedContainerId: string | null;
   activeOpenContainers: Set<string>;
-  onSelectContainer: (containerId: string) => void;
+  ambientPreview?: boolean;
+  onSelectContainer?: (containerId: string) => void;
 }
 
-type CameraMode = 'point_x' | 'top_down';
+interface HoveredInfo {
+  id: string;
+  label: string;
+  blockKind: string;
+  usedSlots: number;
+  x: number;
+  y: number;
+}
 
-const WORKER_COLORS = ['#06b6d4', '#10b981', '#f59e0b', '#ec4899'];
+const WORKER_COLORS = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
 
 function makeNametagSprite(label: string, accent: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  ctx.fillRect(8, 12, 240, 40);
+  ctx.fillStyle = 'rgba(12, 11, 10, 0.84)';
+  ctx.beginPath();
+  ctx.roundRect(16, 12, 224, 38, 10);
+  ctx.fill();
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(8, 12, 240, 40);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 24px monospace';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = '#f5f0e8';
+  ctx.font = '600 22px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, 128, 33);
+  ctx.fillText(label, 128, 32);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.minFilter = THREE.LinearFilter;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.8, 0.45, 1);
+  sprite.scale.set(1.75, 0.44, 1);
   return sprite;
 }
 
@@ -58,21 +72,26 @@ function buildWorkerMesh(username: string, colorHex: string): {
 } {
   const root = new THREE.Group();
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: '#f1c27d', roughness: 0.8 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.7 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: '#eec39a', roughness: 0.78 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: '#292018', roughness: 0.9 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.65 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: '#272420', roughness: 0.85 });
 
-  // Head
+  // Head + Hair cap
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), skinMat);
   head.position.y = 1.52;
   root.add(head);
 
+  const hair = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.48), hairMat);
+  hair.position.y = 1.71;
+  root.add(hair);
+
   // Eyes (facing +Z in local space)
-  const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: '#141210' });
   const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), eyeMat);
-  leftEye.position.set(-0.1, 1.54, 0.235);
+  leftEye.position.set(-0.1, 1.53, 0.235);
   const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), eyeMat);
-  rightEye.position.set(0.1, 1.54, 0.235);
+  rightEye.position.set(0.1, 1.53, 0.235);
   root.add(leftEye, rightEye);
 
   // Torso
@@ -90,7 +109,7 @@ function buildWorkerMesh(username: string, colorHex: string): {
   // Held item block
   const heldMesh = new THREE.Mesh(
     new THREE.BoxGeometry(0.24, 0.24, 0.24),
-    new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#713f12', emissiveIntensity: 0.35 })
+    new THREE.MeshStandardMaterial({ color: '#fbbf24', emissive: '#92400e', emissiveIntensity: 0.4 })
   );
   heldMesh.position.set(0.35, 0.72, 0.24);
   heldMesh.visible = false;
@@ -103,9 +122,8 @@ function buildWorkerMesh(username: string, colorHex: string): {
   rightLeg.position.set(0.12, 0.32, 0);
   root.add(leftLeg, rightLeg);
 
-  // Nametag
   const tag = makeNametagSprite(username, colorHex);
-  tag.position.set(0, 2.18, 0);
+  tag.position.set(0, 2.22, 0);
   root.add(tag);
 
   return { root, leftLeg, rightLeg, rightArm, heldMesh };
@@ -116,14 +134,16 @@ export function Warehouse3DView({
   placedBlocks,
   containers,
   workers,
+  cameraMode,
+  cameraResetNonce,
   selectedContainerId,
   activeOpenContainers,
+  ambientPreview = false,
   onSelectContainer
 }: Warehouse3DViewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [cameraMode, setCameraMode] = useState<CameraMode>('point_x');
+  const [hovered, setHovered] = useState<HoveredInfo | null>(null);
 
-  // Refs for imperative Three.js scene synchronization without recreating WebGL context
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -132,6 +152,7 @@ export function Warehouse3DView({
   const chestLidsRef = useRef<Map<string, THREE.Object3D>>(new Map());
   const containerHitTargetsRef = useRef<THREE.Object3D[]>([]);
   const highlightMeshRef = useRef<THREE.Mesh | null>(null);
+  const hoverMeshRef = useRef<THREE.Mesh | null>(null);
   const workerVisualsRef = useRef<
     Map<
       string,
@@ -147,45 +168,66 @@ export function Warehouse3DView({
       }
     >
   >(new Map());
+
+  // Smooth camera flight target (lerps smoothly instead of jarring snap!)
+  const camTransitionRef = useRef<{
+    active: boolean;
+    pos: THREE.Vector3;
+    target: THREE.Vector3;
+    fov: number;
+  }>({
+    active: false,
+    pos: new THREE.Vector3(),
+    target: new THREE.Vector3(),
+    fov: 50
+  });
+
   const activeOpenRef = useRef<Set<string>>(activeOpenContainers);
+  const containersRef = useRef<ContainerSnapshot[]>(containers);
   const onSelectRef = useRef(onSelectContainer);
+  const ambientRef = useRef(ambientPreview);
 
   useEffect(() => {
     activeOpenRef.current = activeOpenContainers;
   }, [activeOpenContainers]);
 
   useEffect(() => {
+    containersRef.current = containers;
+  }, [containers]);
+
+  useEffect(() => {
     onSelectRef.current = onSelectContainer;
   }, [onSelectContainer]);
 
-  // Move camera to named preset
-  const applyCameraPreset = (mode: CameraMode) => {
-    setCameraMode(mode);
-    const cam = cameraRef.current;
-    const ctrl = controlsRef.current;
-    if (!cam || !ctrl) return;
-    const pose = mode === 'point_x' ? blueprint.pointX : blueprint.topDownCamera;
-    cam.position.set(pose.position.x, pose.position.y, pose.position.z);
-    cam.fov = pose.fov;
-    cam.updateProjectionMatrix();
-    ctrl.target.set(pose.target.x, pose.target.y, pose.target.z);
-    ctrl.update();
-  };
+  useEffect(() => {
+    ambientRef.current = ambientPreview;
+  }, [ambientPreview]);
 
-  // Initialize Three.js scene once per blueprint origin
+  // Trigger smooth camera choreography whenever cameraMode or reset changes
+  useEffect(() => {
+    const pose = cameraMode === 'point_x' ? blueprint.pointX : blueprint.topDownCamera;
+    camTransitionRef.current = {
+      active: true,
+      pos: new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z),
+      target: new THREE.Vector3(pose.target.x, pose.target.y, pose.target.z),
+      fov: pose.fov
+    };
+  }, [cameraMode, cameraResetNonce, blueprint]);
+
+  // Initialize Three.js WebGL stage once per blueprint origin
   useEffect(() => {
     const containerEl = mountRef.current;
     if (!containerEl) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#090d16');
-    scene.fog = new THREE.Fog('#090d16', 28, 65);
+    scene.background = new THREE.Color('#0c0b0a');
+    scene.fog = new THREE.Fog('#0c0b0a', 30, 72);
     sceneRef.current = scene;
 
-    const width = containerEl.clientWidth || 800;
-    const height = containerEl.clientHeight || 480;
+    const width = containerEl.clientWidth || window.innerWidth;
+    const height = containerEl.clientHeight || window.innerHeight;
 
-    const camera = new THREE.PerspectiveCamera(blueprint.pointX.fov, width / height, 0.1, 120);
+    const camera = new THREE.PerspectiveCamera(blueprint.pointX.fov, width / height, 0.1, 140);
     camera.position.set(
       blueprint.pointX.position.x,
       blueprint.pointX.position.y,
@@ -193,10 +235,11 @@ export function Warehouse3DView({
     );
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = false;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
     containerEl.innerHTML = '';
     containerEl.appendChild(renderer.domElement);
 
@@ -207,33 +250,47 @@ export function Warehouse3DView({
       blueprint.pointX.target.z
     );
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.07;
     controls.maxDistance = 42;
-    controls.minDistance = 4;
+    controls.minDistance = 4.5;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
     controls.update();
     controlsRef.current = controls;
 
-    // Warehouse lighting
-    const ambient = new THREE.AmbientLight('#e2e8f0', 0.85);
-    const keyLight = new THREE.DirectionalLight('#fff7ed', 0.95);
-    keyLight.position.set(
-      blueprint.origin.x + blueprint.width + 8,
-      blueprint.origin.y + 18,
-      blueprint.origin.z + blueprint.depth + 10
-    );
-    const fillLight = new THREE.DirectionalLight('#38bdf8', 0.35);
-    fillLight.position.set(
-      blueprint.origin.x - 10,
-      blueprint.origin.y + 10,
-      blueprint.origin.z - 6
-    );
-    scene.add(ambient, keyLight, fillLight);
+    // Cancel smooth camera flight if user starts dragging manually
+    const onControlStart = () => {
+      camTransitionRef.current.active = false;
+    };
+    controls.addEventListener('start', onControlStart);
 
-    // Subtle ground grid outside the room for spatial depth
-    const grid = new THREE.GridHelper(48, 48, '#1e293b', '#0f172a');
+    // Warm museum-diorama studio lighting
+    const hemi = new THREE.HemisphereLight('#fff6eb', '#1c1917', 0.95);
+    const keyLight = new THREE.DirectionalLight('#fff2df', 1.1);
+    keyLight.position.set(
+      blueprint.origin.x + blueprint.width + 10,
+      blueprint.origin.y + 20,
+      blueprint.origin.z + blueprint.depth + 12
+    );
+    const rimLight = new THREE.DirectionalLight('#fb923c', 0.32);
+    rimLight.position.set(
+      blueprint.origin.x - 12,
+      blueprint.origin.y + 8,
+      blueprint.origin.z - 8
+    );
+    // Warm interior lantern glow inside the warehouse
+    const innerGlow = new THREE.PointLight('#fed7aa', 0.9, 22, 1.5);
+    innerGlow.position.set(
+      blueprint.origin.x + blueprint.width / 2,
+      blueprint.origin.y + 4.2,
+      blueprint.origin.z + blueprint.depth / 2
+    );
+    scene.add(hemi, keyLight, rimLight, innerGlow);
+
+    // Subtle architectural world floor grid fading into obsidian fog
+    const grid = new THREE.GridHelper(64, 64, '#292524', '#171513');
     grid.position.set(
       blueprint.origin.x + blueprint.width / 2,
-      blueprint.origin.y - 0.01,
+      blueprint.origin.y - 0.02,
       blueprint.origin.z + blueprint.depth / 2
     );
     scene.add(grid);
@@ -246,57 +303,109 @@ export function Warehouse3DView({
     containerHitTargetsRef.current = [];
     workerVisualsRef.current.clear();
 
-    // Selection highlight wireframe cube
-    const highlightGeo = new THREE.BoxGeometry(1.12, 1.12, 1.12);
-    const highlightMat = new THREE.MeshBasicMaterial({
-      color: '#38bdf8',
-      wireframe: true,
-      transparent: true,
-      opacity: 0.9
-    });
-    const highlightMesh = new THREE.Mesh(highlightGeo, highlightMat);
+    // Selected container crimson highlight frame
+    const highlightMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 1.12, 1.12),
+      new THREE.MeshBasicMaterial({
+        color: '#ef4444',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.92
+      })
+    );
     highlightMesh.visible = false;
     scene.add(highlightMesh);
     highlightMeshRef.current = highlightMesh;
 
-    // Click raycasting for inspecting chests/barrels
+    // Hover container warm-white highlight frame
+    const hoverMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.06, 1.06, 1.06),
+      new THREE.MeshBasicMaterial({
+        color: '#faf5eb',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.55
+      })
+    );
+    hoverMesh.visible = false;
+    scene.add(hoverMesh);
+    hoverMeshRef.current = hoverMesh;
+
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
+
+    const findHitContainerId = (clientX: number, clientY: number): string | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(containerHitTargetsRef.current, true);
+      if (hits.length === 0) return null;
+      let obj: THREE.Object3D | null = hits[0].object;
+      while (obj) {
+        if (typeof obj.userData?.containerId === 'string') {
+          return obj.userData.containerId;
+        }
+        obj = obj.parent;
+      }
+      return null;
+    };
 
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
     };
 
+    const onPointerMove = (e: PointerEvent) => {
+      if (ambientRef.current) return;
+      const cid = findHitContainerId(e.clientX, e.clientY);
+      if (!cid) {
+        hoverMesh.visible = false;
+        renderer.domElement.style.cursor = 'grab';
+        setHovered((prev) => (prev ? null : prev));
+        return;
+      }
+      const snap = containersRef.current.find((c) => c.id === cid);
+      if (snap) {
+        hoverMesh.position.set(snap.pos.x + 0.5, snap.pos.y + 0.5, snap.pos.z + 0.5);
+        hoverMesh.visible = true;
+        renderer.domElement.style.cursor = 'pointer';
+        setHovered({
+          id: snap.id,
+          label: snap.label,
+          blockKind: snap.blockKind,
+          usedSlots: snap.usedSlots,
+          x: e.clientX,
+          y: e.clientY
+        });
+      }
+    };
+
+    const onPointerLeave = () => {
+      hoverMesh.visible = false;
+      setHovered(null);
+    };
+
     const onPointerUp = (e: PointerEvent) => {
-      // Ignore orbit drags
+      if (ambientRef.current) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(containerHitTargetsRef.current, true);
-      if (hits.length > 0) {
-        let obj: THREE.Object3D | null = hits[0].object;
-        while (obj) {
-          if (typeof obj.userData?.containerId === 'string') {
-            onSelectRef.current(obj.userData.containerId);
-            break;
-          }
-          obj = obj.parent;
-        }
+      const cid = findHitContainerId(e.clientX, e.clientY);
+      if (cid) {
+        onSelectRef.current?.(cid);
       }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     const resizeObserver = new ResizeObserver(() => {
       if (!containerEl) return;
-      const w = containerEl.clientWidth || 800;
-      const h = containerEl.clientHeight || 480;
+      const w = containerEl.clientWidth || window.innerWidth;
+      const h = containerEl.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -311,13 +420,39 @@ export function Warehouse3DView({
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
 
-      // Smoothly animate Minecraft workers toward real Mineflayer coordinates
+      // Ambient slow orbit when on landing screen
+      if (ambientRef.current) {
+        const angle = Math.sin(elapsed * 0.22) * 0.32;
+        const cx = blueprint.origin.x + blueprint.width / 2;
+        const cz = blueprint.origin.z + blueprint.depth / 2;
+        camera.position.set(
+          cx + Math.sin(angle) * 16,
+          blueprint.origin.y + 7.2,
+          cz + Math.cos(angle) * 15
+        );
+        controls.target.set(cx, blueprint.origin.y + 1.8, cz);
+      } else if (camTransitionRef.current.active) {
+        const t = Math.min(1, dt * 6.5);
+        camera.position.lerp(camTransitionRef.current.pos, t);
+        controls.target.lerp(camTransitionRef.current.target, t);
+        if (Math.abs(camera.fov - camTransitionRef.current.fov) > 0.05) {
+          camera.fov += (camTransitionRef.current.fov - camera.fov) * t;
+          camera.updateProjectionMatrix();
+        }
+        if (
+          camera.position.distanceTo(camTransitionRef.current.pos) < 0.05 &&
+          controls.target.distanceTo(camTransitionRef.current.target) < 0.05
+        ) {
+          camTransitionRef.current.active = false;
+        }
+      }
+
+      // Smoothly animate Minecraft workers from real Mineflayer coordinates
       for (const wv of workerVisualsRef.current.values()) {
         const prevPos = wv.root.position.clone();
         wv.root.position.lerp(wv.targetPos, Math.min(1, dt * 10));
         const movedDist = prevPos.distanceTo(wv.root.position);
 
-        // Smooth yaw interpolation
         const diff = ((wv.targetYaw - wv.root.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         wv.root.rotation.y += diff * Math.min(1, dt * 12);
 
@@ -331,14 +466,14 @@ export function Warehouse3DView({
             : -swing * 0.5;
       }
 
-      // Animate hinged chest lids based on real container_opened events
+      // Animate hinged chest lids strictly from real container_opened events
       for (const [cid, lid] of chestLidsRef.current.entries()) {
-        const targetAngle = activeOpenRef.current.has(cid) ? -Math.PI / 2.6 : 0;
+        const targetAngle = activeOpenRef.current.has(cid) ? -Math.PI / 2.5 : 0;
         lid.rotation.x += (targetAngle - lid.rotation.x) * Math.min(1, dt * 14);
       }
 
       if (highlightMesh.visible) {
-        const pulse = 1 + Math.sin(elapsed * 5) * 0.04;
+        const pulse = 1 + Math.sin(elapsed * 4.5) * 0.035;
         highlightMesh.scale.set(pulse, pulse, pulse);
       }
 
@@ -350,14 +485,17 @@ export function Warehouse3DView({
     return () => {
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
+      controls.removeEventListener('start', onControlStart);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.dispose();
       renderer.dispose();
     };
   }, [blueprint]);
 
-  // Incrementally sync real placed blocks into 3D scene (supports live building!)
+  // Incrementally sync real placed blocks into 3D scene
   useEffect(() => {
     const group = blocksGroupRef.current;
     if (!group) return;
@@ -376,7 +514,6 @@ export function Warehouse3DView({
       const containerId = containerPosLookup.get(key);
 
       if (blk.block === 'chest' && containerId) {
-        // Articulated 2-part Minecraft Chest with real hinged lid!
         const chestRoot = new THREE.Group();
         chestRoot.position.set(blk.x + 0.5, blk.y, blk.z + 0.5);
         chestRoot.userData = { containerId };
@@ -391,9 +528,9 @@ export function Warehouse3DView({
                 : -Math.PI / 2;
         chestRoot.rotation.y = rotY;
 
-        const frontMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_front'), roughness: 0.75 });
-        const sideMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_side'), roughness: 0.75 });
-        const topMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_top'), roughness: 0.75 });
+        const frontMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_front'), roughness: 0.72 });
+        const sideMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_side'), roughness: 0.72 });
+        const topMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('chest_top'), roughness: 0.72 });
 
         const baseMaterials = [sideMat, sideMat, topMat, topMat, frontMat, sideMat];
         const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.58, 0.88), baseMaterials);
@@ -401,7 +538,6 @@ export function Warehouse3DView({
         baseMesh.userData = { containerId };
         chestRoot.add(baseMesh);
 
-        // Hinged lid pivot at back edge
         const lidPivot = new THREE.Group();
         lidPivot.position.set(0, 0.58, -0.44);
         const lidMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.28, 0.88), baseMaterials);
@@ -418,8 +554,8 @@ export function Warehouse3DView({
       }
 
       if (blk.block === 'barrel' && containerId) {
-        const sideMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('barrel_side'), roughness: 0.8 });
-        const topMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('barrel_top'), roughness: 0.8 });
+        const sideMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('barrel_side'), roughness: 0.78 });
+        const topMat = new THREE.MeshStandardMaterial({ map: getBlockTexture('barrel_top'), roughness: 0.78 });
         const barrelMaterials = [sideMat, sideMat, topMat, topMat, sideMat, sideMat];
         const mesh = new THREE.Mesh(boxGeo, barrelMaterials);
         mesh.position.set(blk.x + 0.5, blk.y + 0.5, blk.z + 0.5);
@@ -434,9 +570,9 @@ export function Warehouse3DView({
       const isLight = blk.block === 'sea_lantern';
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: isLight ? 0.3 : 0.85,
-        emissive: isLight ? new THREE.Color('#67e8f9') : new THREE.Color('#000000'),
-        emissiveIntensity: isLight ? 0.45 : 0
+        roughness: isLight ? 0.25 : 0.85,
+        emissive: isLight ? new THREE.Color('#a5f3fc') : new THREE.Color('#000000'),
+        emissiveIntensity: isLight ? 0.55 : 0
       });
       const mesh = new THREE.Mesh(boxGeo, mat);
       mesh.position.set(blk.x + 0.5, blk.y + 0.5, blk.z + 0.5);
@@ -500,56 +636,24 @@ export function Warehouse3DView({
   }, [selectedContainerId, containers]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-      <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+    <div className="relative h-full w-full">
+      <div ref={mountRef} className="h-full w-full" />
 
-      {/* Camera & View Toolbar */}
-      <div className="pointer-events-auto absolute left-3 top-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 p-1.5 backdrop-blur-sm">
-        <button
-          type="button"
-          onClick={() => applyCameraPreset('point_x')}
-          className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-            cameraMode === 'point_x'
-              ? 'bg-cyan-500 text-slate-950'
-              : 'text-slate-300 hover:bg-slate-800'
-          }`}
+      {/* Subtle hover tooltip anchored to cursor when pointing at a 3D chest/barrel */}
+      {hovered && !ambientPreview && (
+        <div
+          className="hud-glass pointer-events-none fixed z-30 -translate-x-1/2 -translate-y-full rounded-lg px-2.5 py-1.5 text-xs"
+          style={{ left: hovered.x, top: hovered.y - 14 }}
         >
-          Point X (Open Wall)
-        </button>
-        <button
-          type="button"
-          onClick={() => applyCameraPreset('top_down')}
-          className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-            cameraMode === 'top_down'
-              ? 'bg-cyan-500 text-slate-950'
-              : 'text-slate-300 hover:bg-slate-800'
-          }`}
-        >
-          Top-Down Blueprint
-        </button>
-      </div>
-
-      {/* Live Worker Legend */}
-      <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-2">
-        {workers.map((w, i) => (
-          <div
-            key={w.id}
-            className="flex items-center gap-2 rounded-md border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 text-xs text-slate-200 backdrop-blur-sm"
-          >
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: WORKER_COLORS[i % WORKER_COLORS.length] }}
-            />
-            <span className="font-mono font-semibold">{w.username}</span>
-            <span className="text-slate-400">{w.currentTask || w.status}</span>
+          <div className="flex items-center gap-2 font-mono font-medium text-[#f5f0e8]">
+            <span>{hovered.label}</span>
+            <span className="text-[10px] text-[#a8a095]">{hovered.usedSlots}/27</span>
           </div>
-        ))}
-      </div>
-
-      {/* Hint badge */}
-      <div className="pointer-events-none absolute right-3 top-3 rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-[11px] text-slate-400">
-        Click any chest or barrel to inspect real Minecraft slots
-      </div>
+          <div className="text-[10px] text-[#9b9286]">
+            Click to inspect {hovered.blockKind}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
