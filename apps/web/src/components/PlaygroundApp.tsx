@@ -406,7 +406,7 @@ export function PlaygroundApp() {
     : 0;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
       {/* Top Status Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/90 px-4 py-2.5">
         <div className="flex items-center gap-3">
@@ -487,7 +487,7 @@ export function PlaygroundApp() {
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12">
         {/* Left Column: 3D Warehouse View + Command Terminal */}
         <section className="flex min-h-0 flex-col gap-3 lg:col-span-7">
-          <div className="relative min-h-[300px] flex-[3]">
+          <div className="relative h-[360px] lg:h-auto lg:min-h-[300px] lg:flex-[3]">
             <Warehouse3DView
               blueprint={snapshot.blueprint}
               placedBlocks={snapshot.placedBlocks}
@@ -498,7 +498,7 @@ export function PlaygroundApp() {
               onSelectContainer={handleInspectContainer}
             />
           </div>
-          <div className="min-h-[220px] flex-[2]">
+          <div className="h-[280px] lg:h-auto lg:min-h-[220px] lg:flex-[2]">
             <CommandTerminal
               disabled={snapshot.status !== 'ready'}
               running={runningCmd}
@@ -509,7 +509,7 @@ export function PlaygroundApp() {
         </section>
 
         {/* Right Column: Explorer / Live Ops / Execution Timeline / 2D Storage Map */}
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/50 lg:col-span-5">
+        <aside className="flex min-h-[360px] flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/50 lg:col-span-5 lg:min-h-0">
           <nav className="grid grid-cols-4 border-b border-slate-800 bg-slate-900 text-xs font-medium">
             {(
               [

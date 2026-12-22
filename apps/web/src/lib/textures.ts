@@ -135,6 +135,23 @@ const PAINTERS: Record<string, PixelPainter> = {
 };
 
 const textureCache = new Map<string, THREE.Texture>();
+let manifestPromise: Promise<Set<string>> | null = null;
+
+function loadCustomTextureManifest(): Promise<Set<string>> {
+  if (manifestPromise) return manifestPromise;
+  if (typeof window === 'undefined') {
+    manifestPromise = Promise.resolve(new Set());
+    return manifestPromise;
+  }
+  manifestPromise = fetch('/textures/custom/manifest.json')
+    .then(async (res) => {
+      if (!res.ok) return new Set<string>();
+      const data = (await res.json()) as { overrides?: string[] };
+      return new Set((data.overrides ?? []).map((s) => s.replace(/\.png$/i, '')));
+    })
+    .catch(() => new Set<string>());
+  return manifestPromise;
+}
 
 export function getBlockTexture(name: string): THREE.Texture {
   const existing = textureCache.get(name);
@@ -154,17 +171,20 @@ export function getBlockTexture(name: string): THREE.Texture {
   tex.needsUpdate = true;
   textureCache.set(name, tex);
 
-  // Check optional custom resource pack override in /textures/custom/<name>.png
+  // Only request custom resource-pack PNGs declared in manifest.json (zero 404 noise)
   if (typeof window !== 'undefined') {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      ctx.clearRect(0, 0, 16, 16);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, 0, 0, 16, 16);
-      tex.needsUpdate = true;
-    };
-    img.src = `/textures/custom/${name}.png`;
+    void loadCustomTextureManifest().then((overrides) => {
+      if (!overrides.has(name)) return;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        ctx.clearRect(0, 0, 16, 16);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, 0, 0, 16, 16);
+        tex.needsUpdate = true;
+      };
+      img.src = `/textures/custom/${name}.png`;
+    });
   }
 
   return tex;

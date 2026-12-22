@@ -32,6 +32,12 @@ If you want to customize the 3D warehouse look using your own Minecraft resource
 | `barrel_side.png` | Barrel sides (Hash containers) |
 | `barrel_top.png` | Barrel top lid (Hash containers) |
 
-3. Refresh the web playground — `apps/web/src/lib/textures.ts` automatically detects and hot-swaps any matching PNG in `/textures/custom/`.
+3. Register the overridden filenames in `apps/web/public/textures/custom/manifest.json`:
+   ```json
+   {
+     "overrides": ["chest_front", "chest_side", "chest_top", "barrel_side", "barrel_top"]
+   }
+   ```
+4. Refresh the web playground — `apps/web/src/lib/textures.ts` reads `manifest.json` and hot-swaps only the listed PNGs with zero 404 network noise.
 
 > **Licensing Reminder:** Please do not commit copyrighted third-party or Mojang vanilla texture assets into a public fork unless you have redistribution rights for those assets.
