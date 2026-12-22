@@ -38,7 +38,7 @@ import {
 } from '@/lib/api';
 import { Warehouse3DView, type CameraMode } from './Warehouse3DView';
 import { ChestInventoryDialog } from './ChestInventoryDialog';
-import { CommandDock } from './CommandDock';
+import { CommandDock, type ExperienceMode } from './CommandDock';
 import { InspectorDrawer, type DrawerTab } from './InspectorDrawer';
 
 function formatCountdown(expiresAt: number): string {
@@ -63,6 +63,26 @@ export function PlaygroundApp() {
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('keys');
   const [menuOpen, setMenuOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [experienceMode, setExperienceMode] = useState<ExperienceMode>('simple');
+
+  // Persist audience mode preference across reloads
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('redisnt_mode');
+      if (saved === 'simple' || saved === 'cli') setExperienceMode(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const updateExperienceMode = (next: ExperienceMode) => {
+    setExperienceMode(next);
+    try {
+      window.localStorage.setItem('redisnt_mode', next);
+    } catch {
+      // ignore
+    }
+  };
 
   const [selectedContainerId, setSelectedContainerId] = useState<string | null>(null);
   const [dialogContainerId, setDialogContainerId] = useState<string | null>(null);
@@ -415,16 +435,42 @@ export function PlaygroundApp() {
           </h1>
 
           <p className="mt-3 max-w-lg text-base leading-relaxed text-[#b8afa4]">
-            A fast key-value database (Redis) — except real Minecraft chests and bots physically store your data.
+            An actual working database — except real Minecraft chests and autonomous bots physically store your data.
           </p>
 
+          {/* Subtle 2-option audience toggle (Zero modal friction!) */}
+          <div className="mt-6 inline-flex items-center rounded-xl border border-white/10 bg-black/55 p-1 text-xs backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => updateExperienceMode('simple')}
+              className={`rounded-lg px-3.5 py-1.5 font-medium transition ${
+                experienceMode === 'simple'
+                  ? 'bg-white/14 text-[#faf7f2]'
+                  : 'text-[#8f867b] hover:text-[#e7e0d6]'
+              }`}
+            >
+              New to Redis
+            </button>
+            <button
+              type="button"
+              onClick={() => updateExperienceMode('cli')}
+              className={`rounded-lg px-3.5 py-1.5 font-medium transition ${
+                experienceMode === 'cli'
+                  ? 'bg-white/14 text-[#faf7f2]'
+                  : 'text-[#8f867b] hover:text-[#e7e0d6]'
+              }`}
+            >
+              I know Redis
+            </button>
+          </div>
+
           {errorMsg && (
-            <div className="mt-5 max-w-md rounded-xl border border-red-500/30 bg-red-950/60 px-4 py-2.5 font-mono text-xs text-red-200">
+            <div className="mt-4 max-w-md rounded-xl border border-red-500/30 bg-red-950/60 px-4 py-2.5 font-mono text-xs text-red-200">
               {errorMsg}
             </div>
           )}
 
-          <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
+          <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row">
             <button
               type="button"
               onClick={handleProvision}
@@ -567,7 +613,7 @@ export function PlaygroundApp() {
           }`}
         >
           <Stack className="h-3.5 w-3.5 text-red-400" weight="duotone" />
-          <span>Keys</span>
+          <span>{experienceMode === 'simple' ? 'Stored' : 'Keys'}</span>
           <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-[#f5f0e8]">
             {snapshot.keys.length}
           </span>
@@ -659,7 +705,8 @@ export function PlaygroundApp() {
         disabled={snapshot.status !== 'ready'}
         running={runningCmd}
         drawerOpen={drawerOpen}
-        keyCount={snapshot.keys.length}
+        mode={experienceMode}
+        onModeChange={updateExperienceMode}
         traces={snapshot.recentTraces}
         latestEvent={snapshot.recentEvents[0] ?? null}
         workers={snapshot.workers}

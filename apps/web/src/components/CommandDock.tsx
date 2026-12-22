@@ -6,23 +6,27 @@ import {
   ArrowElbowDownLeft,
   CaretDown,
   CaretUp,
-  Question,
+  Info,
   Sparkle,
+  Terminal,
   X
 } from '@phosphor-icons/react';
+
+export type ExperienceMode = 'simple' | 'cli';
 
 interface CommandDockProps {
   disabled: boolean;
   running: boolean;
   drawerOpen: boolean;
-  keyCount: number;
+  mode: ExperienceMode;
+  onModeChange: (mode: ExperienceMode) => void;
   traces: CommandTrace[];
   latestEvent: OperationEvent | null;
   workers: WorkerSnapshot[];
   onExecute: (command: string) => Promise<void>;
 }
 
-const EXAMPLE_COMMANDS: Array<{ label: string; desc: string; cmd: string }> = [
+const CLI_EXAMPLES: Array<{ label: string; desc: string; cmd: string }> = [
   { label: 'SET string', desc: 'Stores Paper in a hash-bucket chest', cmd: 'SET username "Ahmad"' },
   { label: 'MSET (3 workers)', desc: 'Runs all 3 bots in parallel', cmd: 'MSET user:1 Ahmad user:2 Aidan user:3 Lutfil' },
   { label: 'INCR counter', desc: 'Adds Gold Nuggets to a stack', cmd: 'INCR visits' },
@@ -31,61 +35,55 @@ const EXAMPLE_COMMANDS: Array<{ label: string; desc: string; cmd: string }> = [
   { label: 'SADD set', desc: 'Places Amethyst Shards in a Set chest', cmd: 'SADD tags redis minecraft mineflayer' }
 ];
 
-const GUIDED_TOUR: Array<{ prompt: string; cta: string; cmd: string }> = [
-  {
-    prompt: 'New to Redis? Save a labeled key → value into a chest:',
-    cta: 'SET name "Steve"',
-    cmd: 'SET name "Steve"'
-  },
-  {
-    prompt: 'Step 2/3 · Watch all 3 bots store keys at once:',
-    cta: 'MSET a 1 b 2 c 3',
-    cmd: 'MSET a 1 b 2 c 3'
-  },
-  {
-    prompt: 'Step 3/3 · Now ask Minecraft to read it back:',
-    cta: 'GET name',
-    cmd: 'GET name'
-  }
-];
-
-const REDIS_PLAIN_GUIDE: Array<{ action: string; mc: string; cmd: string }> = [
-  { action: 'Save text', mc: 'Drops Paper into a chest', cmd: 'SET greeting "hello"' },
-  { action: 'Read it back', mc: 'Bot walks over & reads the chest', cmd: 'GET greeting' },
-  { action: 'Count +1', mc: 'Stacks Gold Nuggets visually', cmd: 'INCR visits' },
-  { action: 'Save a profile', mc: 'Stores Name Tags in a Barrel', cmd: 'HSET hero role "Builder" level "99"' },
-  { action: 'Run 3 bots at once', mc: 'Steve, Kai & Ari fan out together', cmd: 'MSET k1 Alpha k2 Beta k3 Gamma' }
+const SIMPLE_ACTIONS: Array<{ label: string; sub: string; cmd: string }> = [
+  { label: 'Watch 3 bots work at once', sub: 'Writes 3 records to 3 chests in parallel', cmd: 'MSET alpha "stored" beta "in" gamma "minecraft"' },
+  { label: 'Add +1 to a counter', sub: 'Stacks real Gold Nuggets inside a chest', cmd: 'INCR clicks' },
+  { label: 'Save a user profile', sub: 'Stores Name Tags inside a wooden Barrel', cmd: 'HSET player:1 name "Steve" role "Builder"' },
+  { label: 'Read a chest back', sub: 'Sends a bot to physically open & read', cmd: 'GET alpha' }
 ];
 
 const WORKER_DOT = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
+
+function escapeRedisArg(val: string): string {
+  const escaped = val.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
 
 export function CommandDock({
   disabled,
   running,
   drawerOpen,
-  keyCount,
+  mode,
+  onModeChange,
   traces,
   latestEvent,
   workers,
   onExecute
 }: CommandDockProps) {
+  // CLI mode state
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
+
+  // Simple (plain-English) mode state
+  const [simpleKey, setSimpleKey] = useState('');
+  const [simpleVal, setSimpleVal] = useState('');
+
+  // Shared progressive-disclosure popovers
   const [expandedHistory, setExpandedHistory] = useState(false);
   const [showExamples, setShowExamples] = useState(false);
-  const [showGuide, setShowGuide] = useState(false);
+  const [showHowReal, setShowHowReal] = useState(false);
   const [showResp, setShowResp] = useState(false);
-  const [tourStep, setTourStep] = useState(0);
-  const [tourDismissed, setTourDismissed] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Press '/' anywhere to focus the dock, or 'Escape' anywhere to close open popovers
+  const cliInputRef = useRef<HTMLInputElement | null>(null);
+  const simpleKeyRef = useRef<HTMLInputElement | null>(null);
+
+  // Press '/' to focus, 'Escape' anywhere to close popovers
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowExamples(false);
-        setShowGuide(false);
+        setShowHowReal(false);
         setExpandedHistory(false);
         return;
       }
@@ -95,29 +93,38 @@ export function CommandDock({
         document.activeElement?.tagName !== 'TEXTAREA'
       ) {
         e.preventDefault();
-        inputRef.current?.focus();
+        if (mode === 'cli') cliInputRef.current?.focus();
+        else simpleKeyRef.current?.focus();
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, []);
+  }, [mode]);
 
-  const submitCommand = async (raw: string, advanceTour = false) => {
+  const submitCommand = async (raw: string) => {
     const trimmed = raw.trim();
     if (!trimmed || disabled || running) return;
     setShowExamples(false);
-    setShowGuide(false);
+    setShowHowReal(false);
     setHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
     setHistIdx(-1);
     setInput('');
     await onExecute(trimmed);
-    if (advanceTour) {
-      setTourStep((s) => s + 1);
-    }
-    inputRef.current?.focus();
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleSimpleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const k = simpleKey.trim().replace(/\s+/g, '_');
+    const v = simpleVal.trim();
+    if (!k || disabled || running) return;
+    const cmd = v ? `SET ${k} ${escapeRedisArg(v)}` : `GET ${k}`;
+    setSimpleKey('');
+    setSimpleVal('');
+    await submitCommand(cmd);
+    simpleKeyRef.current?.focus();
+  };
+
+  const onCliKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowUp') {
       e.preventDefault();
       const next = Math.min(history.length - 1, histIdx + 1);
@@ -135,24 +142,12 @@ export function CommandDock({
         setHistIdx(next);
         setInput(history[next] ?? '');
       }
-    } else if (e.key === 'Escape') {
-      setShowExamples(false);
-      setShowGuide(false);
-      setExpandedHistory(false);
-      inputRef.current?.blur();
     }
   };
 
   const latestTrace = traces[0] ?? null;
   const activeWorkers = workers.filter((w) => w.status !== 'disconnected');
   const busyWorker = activeWorkers.find((w) => w.status !== 'idle');
-
-  // Show the zero-clutter 1-line guided tour ONLY for a brand-new empty DB (or while stepping through 1..3)
-  const showTourStrip =
-    !disabled &&
-    !tourDismissed &&
-    tourStep < GUIDED_TOUR.length &&
-    (tourStep > 0 || (keyCount === 0 && traces.length === 0));
 
   return (
     <div
@@ -181,81 +176,89 @@ export function CommandDock({
           ) : null}
         </div>
 
-        {/* Progressive-disclosure: Plain-English "What is Redis?" Guide Popover */}
-        {showGuide && (
-          <div className="hud-glass mb-2 overflow-hidden rounded-xl p-3.5">
+        {/* Progressive-disclosure: "How is this real?" WOW-factor explainer (not a Redis textbook!) */}
+        {showHowReal && (
+          <div className="hud-glass mb-2 overflow-hidden rounded-xl p-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-xs font-semibold text-[#faf7f2]">
-                  What is Redis?
+                  Yes — this is an actual database living inside Minecraft.
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#b8afa4]">
-                  Think of Redis like a wall of labeled lockers. Apps save data by giving it a short{' '}
-                  <span className="font-mono text-[#f5f0e8]">key</span> (label) and a{' '}
-                  <span className="font-mono text-[#f5f0e8]">value</span> (what goes inside). Here,
-                  every locker is a real Minecraft chest or barrel — click any chest in 3D to peek inside.
+                  No fake animations and no hidden SQL or Redis server behind the scenes. Every time you save or read data:
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowGuide(false)}
-                aria-label="Close Redis guide"
+                onClick={() => setShowHowReal(false)}
+                aria-label="Close explainer"
                 className="rounded-md p-1 text-[#8f867b] transition hover:bg-white/[0.08] hover:text-[#f5f0e8]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="mt-3 divide-y divide-white/[0.06] overflow-hidden rounded-lg border border-white/[0.07] bg-black/25">
-              {REDIS_PLAIN_GUIDE.map((row) => (
-                <button
-                  key={row.cmd}
-                  type="button"
-                  disabled={disabled || running}
-                  onClick={() => void submitCommand(row.cmd)}
-                  className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-white/[0.06] disabled:opacity-40"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-[#f5f0e8]">{row.action}</div>
-                    <div className="text-[11px] text-[#8f867b]">{row.mc}</div>
-                  </div>
-                  <code className="shrink-0 rounded bg-white/[0.07] px-2 py-0.5 font-mono text-[11px] text-red-300">
-                    {row.cmd}
-                  </code>
-                </button>
-              ))}
+            <div className="mt-3 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-3">
+              <div className="rounded-lg border border-white/[0.07] bg-black/25 p-2.5">
+                <div className="font-semibold text-[#f5f0e8]">Real Minecraft Server</div>
+                <p className="mt-0.5 leading-snug text-[#9b9286]">
+                  PaperMC 1.20.4 with zero plugins. Your records are actual items inside chests &amp; barrels.
+                </p>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-black/25 p-2.5">
+                <div className="font-semibold text-[#f5f0e8]">Real Bot Workers</div>
+                <p className="mt-0.5 leading-snug text-[#9b9286]">
+                  Steve, Kai &amp; Ari physically walk over, open lids, and place Paper, Gold Nuggets &amp; Name Tags.
+                </p>
+              </div>
+              <div className="rounded-lg border border-white/[0.07] bg-black/25 p-2.5">
+                <div className="font-semibold text-[#f5f0e8]">Zero Hidden Storage</div>
+                <p className="mt-0.5 leading-snug text-[#9b9286]">
+                  Restart the server — workers walk every chest and rebuild 100% of your data straight from Minecraft.
+                </p>
+              </div>
             </div>
+
+            <p className="mt-2.5 font-mono text-[10px] text-[#8f867b]">
+              Tip: Click any chest or barrel in 3D to peek at the real Minecraft items inside.
+            </p>
           </div>
         )}
 
-        {/* Progressive-disclosure: Examples menu (only when toggled) */}
+        {/* Progressive-disclosure: Quick actions / Examples menu */}
         {showExamples && (
           <div className="hud-glass mb-2 overflow-hidden rounded-xl p-1.5">
             <div className="px-2.5 py-1 text-[11px] font-medium text-[#9b9286]">
-              Run a real physical command
+              {mode === 'simple'
+                ? 'Trigger real Minecraft database actions'
+                : 'Run a real physical Redis command'}
             </div>
             <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
-              {EXAMPLE_COMMANDS.map((ex) => (
+              {(mode === 'simple' ? SIMPLE_ACTIONS : CLI_EXAMPLES).map((item) => (
                 <button
-                  key={ex.label}
+                  key={item.cmd}
                   type="button"
                   disabled={disabled || running}
-                  onClick={() => void submitCommand(ex.cmd)}
+                  onClick={() => void submitCommand(item.cmd)}
                   className="flex flex-col rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.06] disabled:opacity-40"
                 >
-                  <span className="font-mono text-xs font-medium text-[#f3efe8]">{ex.label}</span>
-                  <span className="text-[11px] text-[#8f867b]">{ex.desc}</span>
+                  <span className="text-xs font-medium text-[#f3efe8]">{item.label}</span>
+                  <span className="text-[11px] text-[#8f867b]">
+                    {'sub' in item ? item.sub : item.desc}
+                  </span>
                 </button>
               ))}
             </div>
           </div>
         )}
 
-        {/* Progressive-disclosure: Expanded Terminal History (only when toggled) */}
+        {/* Progressive-disclosure: Expanded Command History */}
         {expandedHistory && traces.length > 0 && (
           <div className="hud-glass mb-2 flex max-h-60 flex-col overflow-hidden rounded-xl">
             <div className="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2 text-[11px] text-[#9b9286]">
-              <span className="font-mono">Command History ({traces.length})</span>
+              <span className="font-mono">
+                {mode === 'simple' ? `Recent Operations (${traces.length})` : `Command History (${traces.length})`}
+              </span>
               <label className="flex cursor-pointer items-center gap-1.5 text-[#b8afa4]">
                 <input
                   type="checkbox"
@@ -297,106 +300,193 @@ export function CommandDock({
           </div>
         )}
 
-        {/* Main Spotlight-Style Command Bar */}
+        {/* Main Floating Command Dock (adapts cleanly between Plain English & Redis CLI!) */}
         <div className="hud-glass overflow-hidden rounded-2xl">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitCommand(input);
-            }}
-            className="flex items-center gap-1.5 px-4 py-3"
-          >
-            <span className="font-mono text-sm font-semibold text-red-400">&gt;</span>
-            <input
-              ref={inputRef}
-              type="text"
-              value={input}
-              disabled={disabled || running}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={
-                disabled
-                  ? 'Workers are building your warehouse...'
-                  : 'SET name "Steve"  (press / to focus)'
-              }
-              aria-label="Redis command input"
-              className="flex-1 bg-transparent font-mono text-sm text-[#f5f0e8] placeholder:text-[#6f675e] focus:outline-none disabled:opacity-50"
-            />
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowGuide((v) => !v);
-                setShowExamples(false);
-              }}
-              aria-label="What is Redis?"
-              title="New to Redis? Quick plain-English guide"
-              className={`inline-flex items-center justify-center rounded-lg p-1.5 text-xs transition ${
-                showGuide
-                  ? 'bg-white/15 text-[#f5f0e8]'
-                  : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
-              }`}
+          {mode === 'simple' ? (
+            <form
+              onSubmit={(e) => void handleSimpleSubmit(e)}
+              className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 sm:flex-nowrap"
             >
-              <Question className="h-4 w-4" weight="duotone" />
-            </button>
+              <input
+                ref={simpleKeyRef}
+                type="text"
+                value={simpleKey}
+                disabled={disabled || running}
+                onChange={(e) => setSimpleKey(e.target.value)}
+                placeholder={disabled ? 'Building room...' : 'Label (e.g. score)'}
+                aria-label="Data label"
+                className="w-32 flex-1 rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-1.5 font-mono text-xs text-[#f5f0e8] placeholder:text-[#6f675e] focus:border-red-500/60 focus:outline-none disabled:opacity-50 sm:w-40 sm:flex-none"
+              />
+              <input
+                type="text"
+                value={simpleVal}
+                disabled={disabled || running}
+                onChange={(e) => setSimpleVal(e.target.value)}
+                placeholder="Value (blank to read)"
+                aria-label="Data value"
+                className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-1.5 font-mono text-xs text-[#f5f0e8] placeholder:text-[#6f675e] focus:border-red-500/60 focus:outline-none disabled:opacity-50"
+              />
 
-            <button
-              type="button"
-              onClick={() => {
-                setShowExamples((v) => !v);
-                setShowGuide(false);
-              }}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                showExamples
-                  ? 'bg-white/15 text-[#f5f0e8]'
-                  : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
-              }`}
-              title="Try example Redis commands"
-            >
-              <Sparkle className="h-3.5 w-3.5" weight="duotone" />
-              <span className="hidden sm:inline">Examples</span>
-            </button>
-
-            <button
-              type="submit"
-              disabled={disabled || running || !input.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-red-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-400 disabled:opacity-35"
-            >
-              <span>{running ? 'Running' : 'Run'}</span>
-              <ArrowElbowDownLeft className="h-3.5 w-3.5" weight="bold" />
-            </button>
-          </form>
-
-          {/* Zero-clutter 1-line beginner tour strip (only when DB is brand new or mid-tour) */}
-          {showTourStrip ? (
-            <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] bg-red-500/[0.07] px-4 py-2 text-xs">
-              <span className="truncate text-[#d6cec3]">{GUIDED_TOUR[tourStep].prompt}</span>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  disabled={running}
-                  onClick={() => void submitCommand(GUIDED_TOUR[tourStep].cmd, true)}
-                  className="rounded-lg bg-white/12 px-2.5 py-1 font-mono text-[11px] font-medium text-[#faf7f2] transition hover:bg-white/20 disabled:opacity-40"
+                  onClick={() => {
+                    setShowHowReal((v) => !v);
+                    setShowExamples(false);
+                  }}
+                  aria-label="How does this work?"
+                  title="How is this running in Minecraft?"
+                  className={`rounded-lg p-1.5 transition ${
+                    showHowReal
+                      ? 'bg-white/15 text-[#f5f0e8]'
+                      : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
+                  }`}
                 >
-                  {GUIDED_TOUR[tourStep].cta}
+                  <Info className="h-4 w-4" weight="duotone" />
                 </button>
+
                 <button
                   type="button"
-                  onClick={() => setTourDismissed(true)}
-                  aria-label="Dismiss beginner guide"
-                  className="rounded p-1 text-[#8f867b] transition hover:text-[#f5f0e8]"
+                  onClick={() => {
+                    setShowExamples((v) => !v);
+                    setShowHowReal(false);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+                    showExamples
+                      ? 'bg-white/15 text-[#f5f0e8]'
+                      : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
+                  }`}
+                  title="Try one-click Minecraft database demos"
                 >
-                  <X className="h-3 w-3" />
+                  <Sparkle className="h-3.5 w-3.5" weight="duotone" />
+                  <span className="hidden sm:inline">Demos</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onModeChange('cli')}
+                  title="Switch to raw Redis CLI"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 font-mono text-[11px] text-[#8f867b] transition hover:bg-white/[0.07] hover:text-[#f5f0e8]"
+                >
+                  <Terminal className="h-3.5 w-3.5" />
+                  <span>CLI</span>
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={disabled || running || !simpleKey.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-400 disabled:opacity-35"
+                >
+                  <span>{running ? 'Working' : simpleVal.trim() ? 'Save' : 'Read'}</span>
+                  <ArrowElbowDownLeft className="h-3.5 w-3.5" weight="bold" />
                 </button>
               </div>
+            </form>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitCommand(input);
+              }}
+              className="flex items-center gap-1.5 px-4 py-3"
+            >
+              <span className="font-mono text-sm font-semibold text-red-400">&gt;</span>
+              <input
+                ref={cliInputRef}
+                type="text"
+                value={input}
+                disabled={disabled || running}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={onCliKeyDown}
+                placeholder={
+                  disabled
+                    ? 'Workers are building your warehouse...'
+                    : 'SET username "Ahmad"  (press / to focus)'
+                }
+                aria-label="Redis command input"
+                className="flex-1 bg-transparent font-mono text-sm text-[#f5f0e8] placeholder:text-[#6f675e] focus:outline-none disabled:opacity-50"
+              />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHowReal((v) => !v);
+                  setShowExamples(false);
+                }}
+                aria-label="How does this work?"
+                title="How is this running in Minecraft?"
+                className={`inline-flex items-center justify-center rounded-lg p-1.5 text-xs transition ${
+                  showHowReal
+                    ? 'bg-white/15 text-[#f5f0e8]'
+                    : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
+                }`}
+              >
+                <Info className="h-4 w-4" weight="duotone" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExamples((v) => !v);
+                  setShowHowReal(false);
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  showExamples
+                    ? 'bg-white/15 text-[#f5f0e8]'
+                    : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
+                }`}
+                title="Try example Redis commands"
+              >
+                <Sparkle className="h-3.5 w-3.5" weight="duotone" />
+                <span className="hidden sm:inline">Examples</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onModeChange('simple')}
+                title="Switch to Plain-English controls"
+                className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-[#8f867b] transition hover:bg-white/[0.07] hover:text-[#f5f0e8]"
+              >
+                Simple
+              </button>
+
+              <button
+                type="submit"
+                disabled={disabled || running || !input.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-400 disabled:opacity-35"
+              >
+                <span>{running ? 'Running' : 'Run'}</span>
+                <ArrowElbowDownLeft className="h-3.5 w-3.5" weight="bold" />
+              </button>
+            </form>
+          )}
+
+          {/* Bottom Strip: Subtle 1-click Wow trigger on brand-new Simple DB, or live command feedback */}
+          {!latestTrace && !disabled && mode === 'simple' ? (
+            <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] bg-black/25 px-4 py-2 text-xs">
+              <span className="truncate text-[#a8a095]">
+                Your Minecraft database is live — try watching all 3 bots store data at once:
+              </span>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => void submitCommand('MSET alpha "stored" beta "in" gamma "minecraft"')}
+                className="shrink-0 rounded-lg bg-white/12 px-2.5 py-1 text-[11px] font-medium text-[#faf7f2] transition hover:bg-white/20 disabled:opacity-40"
+              >
+                Watch 3 bots work
+              </button>
             </div>
           ) : latestTrace ? (
-            /* Compact single-line result footer (expands history on demand) */
             <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] bg-black/25 px-4 py-2 font-mono text-[11px]">
               <div className="flex min-w-0 items-center gap-2">
                 <span className={latestTrace.ok ? 'text-emerald-400' : 'text-red-400'}>
                   {latestTrace.ok ? '✓' : '✕'}
                 </span>
+                {mode === 'simple' && (
+                  <span className="hidden shrink-0 text-[#8f867b] md:inline">
+                    {latestTrace.rawCommand} →
+                  </span>
+                )}
                 <span className="truncate text-[#e7e0d6]">
                   {latestTrace.formattedResult.replace(/\n/g, ' · ')}
                 </span>
