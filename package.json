@@ -1,0 +1,28 @@
+{
+  "name": "redisnt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Redisn't — Redis rebuilt from scratch using Vanilla/PaperMC Minecraft chests & barrels as the authoritative storage engine, operated by autonomous Mineflayer workers.",
+  "workspaces": [
+    "packages/shared",
+    "apps/engine",
+    "apps/web"
+  ],
+  "scripts": {
+    "mc:setup": "node scripts/mc-server.mjs setup",
+    "mc:start": "node scripts/mc-server.mjs start",
+    "dev:engine": "npm run dev --workspace=@redisnt/engine",
+    "dev:web": "npm run dev --workspace=@redisnt/web",
+    "build:shared": "npm run build --workspace=@redisnt/shared",
+    "build:engine": "npm run build --workspace=@redisnt/engine",
+    "build:web": "npm run build --workspace=@redisnt/web",
+    "build": "npm run build:shared && npm run build:engine && npm run build:web",
+    "typecheck": "npm run typecheck --workspace=@redisnt/shared && npm run typecheck --workspace=@redisnt/engine && npm run typecheck --workspace=@redisnt/web",
+    "test:unit": "npm run test --workspace=@redisnt/engine",
+    "test:e2e": "node scripts/e2e-verify.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "AGPL-3.0-or-later"
+}
