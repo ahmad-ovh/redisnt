@@ -148,6 +148,15 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
       .map((w) => this.toSnapshot(w));
   }
 
+  reassignDbId(oldDbId: string, newDbId: string): void {
+    for (const w of this.workers) {
+      if (w.assignedDbId === oldDbId) {
+        w.assignedDbId = newDbId;
+        this.broadcastWorker(w);
+      }
+    }
+  }
+
   releaseDbWorkers(dbId: string): void {
     for (const w of this.workers) {
       if (w.assignedDbId === dbId) {
@@ -438,7 +447,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
       const goal = new goals.GoalNear(Math.floor(target.x), Math.floor(target.y), Math.floor(target.z), 1);
       await Promise.race([
         bot.pathfinder.goto(goal),
-        sleep(4500).then(() => {
+        sleep(2500).then(() => {
           bot.pathfinder.stop();
         })
       ]);
@@ -450,14 +459,73 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
       }
     }
 
-    // If still out of interaction reach (> 3.5 blocks), nudge cleanly inside the room
+    bot.clearControlStates();
+
+    // If still out of interaction reach (> 3.0 blocks), teleport cleanly to standing tile
     const after = bot.entity.position;
-    if (after.distanceTo(new Vec3(target.x, target.y, target.z)) > 3.5) {
+    if (after.distanceTo(new Vec3(target.x + 0.5, target.y, target.z + 0.5)) > 3.0) {
       bot.chat(`/tp ${worker.username} ${target.x + 0.5} ${target.y} ${target.z + 0.5}`);
-      await sleep(220);
+      // Wait for server teleport position sync
+      const deadline = Date.now() + 1200;
+      while (Date.now() < deadline) {
+        await sleep(50);
+        if (bot.entity.position.distanceTo(new Vec3(target.x + 0.5, target.y, target.z + 0.5)) < 1.2) {
+          break;
+        }
+      }
+      await sleep(80);
     }
 
+    bot.clearControlStates();
     return Date.now() - start;
+  }
+
+  /**
+   * Opens a Minecraft chest/barrel reliably with explicit sneak-clear and bounded retry.
+   * Vanilla/PaperMC ignores right-click open packets if sneak is active or mid-teleport.
+   */
+  private async openContainerReliable(
+    worker: PooledWorker,
+    pos: SharedVec3,
+    expectedKind: 'chest' | 'barrel'
+  ) {
+    const bot = worker.bot!;
+    const targetVec = new Vec3(pos.x, pos.y, pos.z);
+    let lastErr: unknown = null;
+
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        bot.pathfinder.stop();
+        bot.clearControlStates();
+        bot.setControlState('sneak', false);
+
+        // Close any lingering window before opening a new one
+        if (bot.currentWindow) {
+          try {
+            bot.closeWindow(bot.currentWindow);
+          } catch {
+            // ignore
+          }
+          await sleep(100);
+        }
+
+        await bot.lookAt(targetVec.offset(0.5, 0.5, 0.5), true);
+        const block = await this.waitForContainerBlock(bot, targetVec, expectedKind);
+
+        // Ensure openContainer doesn't hang for 20s if a single right-click packet is dropped
+        const container = await Promise.race([
+          bot.openContainer(block),
+          sleep(3500).then(() => {
+            throw new Error(`Timed out opening ${expectedKind} at (${pos.x},${pos.y},${pos.z}) on attempt ${attempt}`);
+          })
+        ]);
+        return container;
+      } catch (err) {
+        lastErr = err;
+        await sleep(150 * attempt);
+      }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 
   /**
@@ -683,11 +751,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         worker.status = 'operating';
         this.broadcastWorker(worker);
 
-        const targetVec = new Vec3(spec.pos.x, spec.pos.y, spec.pos.z);
-        await bot.lookAt(targetVec.offset(0.5, 0.5, 0.5), true);
-
-        const block = await this.waitForContainerBlock(bot, targetVec, spec.blockKind);
-        const container = await bot.openContainer(block);
+        const container = await this.openContainerReliable(worker, spec.pos, spec.blockKind);
 
         ctx.onEvent?.({
           dbId: ctx.dbId,
@@ -789,12 +853,8 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         worker.status = 'operating';
         this.broadcastWorker(worker);
 
-        const targetVec = new Vec3(spec.pos.x, spec.pos.y, spec.pos.z);
-        await bot.lookAt(targetVec.offset(0.5, 0.5, 0.5), true);
-        const block = await this.waitForContainerBlock(bot, targetVec, spec.blockKind);
-
         // Phase 1: Open container & inspect authoritative slots
-        const c1 = await bot.openContainer(block);
+        const c1 = await this.openContainerReliable(worker, spec.pos, spec.blockKind);
         ctx.onEvent?.({
           dbId: ctx.dbId,
           traceId: ctx.traceId,
@@ -834,7 +894,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         const pStart = Date.now();
         // Close container so Creative setInventorySlot packets are accepted by vanilla/PaperMC
         c1.close();
-        await sleep(50);
+        await sleep(120);
 
         // Phase 2: Materialize every PUT item into player inventory slots 9..35 (which map to 27..53 inside chest!)
         const stagedPuts: Array<{ targetSlot: number; playerInvSlot: number; windowSlot: number; itemName: string }> = [];
@@ -876,7 +936,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         let nextTrashIdx = nextStageIdx;
 
         // Phase 3: Re-open container & perform real vanilla WindowClick slot transfers!
-        const c2 = await bot.openContainer(block);
+        const c2 = await this.openContainerReliable(worker, spec.pos, spec.blockKind);
         await sleep(60);
 
         // Apply CLEAR operations first

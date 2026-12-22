@@ -107,7 +107,7 @@ function previewText(text: string, max = 64): string {
 }
 
 export class RedisDatabase {
-  public readonly dbId: string;
+  public dbId: string;
   public readonly regionIndex: number;
   public readonly blueprint: RoomBlueprint;
   public createdAt: number;

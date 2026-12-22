@@ -172,23 +172,12 @@ export class DatabaseManager {
       finalId = manifestSlot.displayName.replace('DB Manifest: ', '').trim() || placeholderId;
     }
 
-    // Re-register under finalId if recovered
-    const finalDb =
-      finalId === placeholderId
-        ? db
-        : new RedisDatabase({
-            dbId: finalId,
-            regionIndex,
-            blueprint,
-            createdAt: db.createdAt,
-            expiresAt: db.expiresAt,
-            driver: this.driver
-          });
-
-    if (finalDb !== db) {
-      await finalDb.reconstructFromMinecraft();
+    if (finalId !== placeholderId) {
+      this.driver.reassignDbId?.(placeholderId, finalId);
+      db.dbId = finalId;
     }
 
+    const finalDb = db;
     this.databases.set(finalDb.dbId, finalDb);
     if (!this.defaultDbId) this.defaultDbId = finalDb.dbId;
 

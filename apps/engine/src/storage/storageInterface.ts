@@ -75,6 +75,8 @@ export interface PhysicalStorageDriver {
   getWorkersForDb(dbId: string): WorkerSnapshot[];
 
   releaseDbWorkers(dbId: string): void;
+
+  reassignDbId?(oldDbId: string, newDbId: string): void;
 }
 
 export function decodedSlotsToSnapshot(
