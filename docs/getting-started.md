@@ -22,7 +22,7 @@ npm run build
 
 ## Step 2: Launch Local PaperMC 1.20.4 (Zero Plugins)
 
-The included setup script queries the official PaperMC v2 API, verifies SHA-256, writes `eula.txt`, `server.properties` (`online-mode=false`, superflat peaceful creative world, `view-distance=4`), and pre-OPs `redisnt_1` in `ops.json`.
+The included setup script queries the official PaperMC Fill v3 API, verifies SHA-256, writes `eula.txt`, `server.properties` (`online-mode=false`, superflat peaceful creative world, `view-distance=4`), and pre-OPs `redisnt_1` in `ops.json`.
 
 ```powershell
 .\scripts\mc-server.ps1 start

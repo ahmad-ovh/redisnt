@@ -63,25 +63,25 @@ async function downloadPaperJar() {
     return jarPath;
   }
 
-  console.log(`[mc-server] Querying PaperMC API for Minecraft ${MC_VERSION}...`);
-  const buildsRes = await fetch(`https://api.papermc.io/v2/projects/paper/versions/${MC_VERSION}/builds`, {
-    headers: { 'User-Agent': 'redisnt-mc-setup/1.0' }
-  });
-  if (!buildsRes.ok) {
-    throw new Error(`PaperMC API error (${buildsRes.status}): ${await buildsRes.text()}`);
+  console.log(`[mc-server] Querying PaperMC Fill v3 API for Minecraft ${MC_VERSION}...`);
+  const buildRes = await fetch(
+    `https://fill.papermc.io/v3/projects/paper/versions/${MC_VERSION}/builds/latest`,
+    {
+      headers: { 'User-Agent': 'redisnt-mc-setup/1.0 (https://github.com/redisnt)' }
+    }
+  );
+  if (!buildRes.ok) {
+    throw new Error(`PaperMC API error (${buildRes.status}): ${await buildRes.text()}`);
   }
-  const buildsData = await buildsRes.json();
-  const builds = buildsData.builds || [];
-  if (builds.length === 0) {
-    throw new Error(`No PaperMC builds found for version ${MC_VERSION}`);
+  const latest = await buildRes.json();
+  const fileInfo = latest.downloads?.['server:default'];
+  if (!fileInfo?.url) {
+    throw new Error(`No default PaperMC server download found for version ${MC_VERSION}`);
   }
-  const latest = builds[builds.length - 1];
-  const fileInfo = latest.downloads.application;
-  const downloadUrl = `https://api.papermc.io/v2/projects/paper/versions/${MC_VERSION}/builds/${latest.build}/downloads/${fileInfo.name}`;
 
-  console.log(`[mc-server] Downloading PaperMC ${MC_VERSION} build #${latest.build} (${fileInfo.name})...`);
-  const dlRes = await fetch(downloadUrl, {
-    headers: { 'User-Agent': 'redisnt-mc-setup/1.0' }
+  console.log(`[mc-server] Downloading PaperMC ${MC_VERSION} build #${latest.id} (${fileInfo.name})...`);
+  const dlRes = await fetch(fileInfo.url, {
+    headers: { 'User-Agent': 'redisnt-mc-setup/1.0 (https://github.com/redisnt)' }
   });
   if (!dlRes.ok) {
     throw new Error(`Failed to download PaperMC jar (${dlRes.status})`);
@@ -89,9 +89,10 @@ async function downloadPaperJar() {
   const buf = Buffer.from(await dlRes.arrayBuffer());
 
   // Verify SHA-256
+  const expectedSha = fileInfo.checksums?.sha256;
   const sha = crypto.createHash('sha256').update(buf).digest('hex');
-  if (fileInfo.sha256 && sha !== fileInfo.sha256) {
-    throw new Error(`SHA-256 mismatch! Expected ${fileInfo.sha256}, got ${sha}`);
+  if (expectedSha && sha !== expectedSha) {
+    throw new Error(`SHA-256 mismatch! Expected ${expectedSha}, got ${sha}`);
   }
 
   fs.writeFileSync(jarPath, buf);
