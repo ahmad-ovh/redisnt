@@ -1,6 +1,6 @@
-# Getting Started (Local Development)
+# Getting Started
 
-Run the full Redisn't stack (PaperMC 1.20.4 + Node.js Engine + Next.js 3D Playground) locally on your machine in under 5 minutes.
+Spin up the complete Redisn't stack (PaperMC 1.20.4 + Node.js Engine + 3D Web Playground) on your own machine in a few minutes.
 
 ## Prerequisites
 
@@ -8,7 +8,9 @@ Run the full Redisn't stack (PaperMC 1.20.4 + Node.js Engine + Next.js 3D Playgr
 * **Java 17** (`java --version`) — required for PaperMC 1.20.4
 * **Git**
 
-## Step 1: Clone & Install (Windows PowerShell)
+---
+
+## 1. Clone, Configure & Build (Windows PowerShell)
 
 ```powershell
 git clone https://github.com/YOUR_USERNAME/redisnt.git
@@ -18,11 +20,24 @@ npm install
 npm run build
 ```
 
-*(macOS / Linux: replace `Copy-Item .env.example .env` with `cp .env.example .env`)*
+*(macOS / Linux: replace `Copy-Item .env.example .env` with `cp .env.example .env`.)*
 
-## Step 2: Launch Local PaperMC 1.20.4 (Zero Plugins)
+---
 
-The included setup script queries the official PaperMC Fill v3 API, verifies SHA-256, writes `eula.txt`, `server.properties` (`online-mode=false`, superflat peaceful creative world, `view-distance=4`), and pre-OPs `redisnt_1` in `ops.json`.
+## 2. Extract Official Minecraft 1.20.4 Textures, Skins & Sounds *(Recommended)*
+
+If you own Minecraft Java Edition, run the local extractor once to populate real block textures, chest/player skins (`Steve`, `Kai`, `Ari`), item PNGs, and `.ogg` sounds into gitignored `apps/web/public/mc-assets/`:
+
+```powershell
+.\scripts\extract-mc-assets.ps1
+```
+*(macOS / Linux: `npm run mc:assets`)*
+
+---
+
+## 3. Boot Local PaperMC 1.20.4 (Zero Plugins)
+
+The runner queries PaperMC's official Fill v3 API, verifies SHA-256, configures a superflat Creative world (`online-mode=false`, `view-distance=4`), and pre-OPs `redisnt_1` in `ops.json`.
 
 ```powershell
 .\scripts\mc-server.ps1 start
@@ -31,46 +46,50 @@ The included setup script queries the official PaperMC Fill v3 API, verifies SHA
 
 Wait until you see `Done (...)! For help, type "help"`.
 
-## Step 3: Launch the Engine and Web Playground
+---
+
+## 4. Launch the Engine & 3D Studio
 
 Open two new terminals in the repo root:
 
 ```powershell
-# Terminal 2: Engine (HTTP :4000, WS :4000/ws, optional TCP RESP2 :6379)
+# Terminal 2 — Node.js Engine (:4000 HTTP/WS, :6379 TCP RESP2)
 npm run dev:engine
 ```
 
 ```powershell
-# Terminal 3: Next.js 3D Playground (http://localhost:3000)
+# Terminal 3 — Next.js 3D Playground (http://localhost:3000)
 npm run dev:web
 ```
 
-## Step 4: Try It Out
+---
 
-1. Visit **http://localhost:3000**.
-2. Click **Create My Minecraft Database** — watch `redisnt_1`, `redisnt_2`, and `redisnt_3` join and physically construct your open-wall warehouse in 3D.
-3. Click the **MSET (3 workers!)** preset in the terminal and watch all 3 bots walk to different hash-bucket chests simultaneously.
-4. Click any chest or barrel in the 3D scene to inspect the real Minecraft items inside.
-5. Toggle **Top-Down Blueprint** to view the room from above.
-6. Test cold restart recovery:
-   * Stop `npm run dev:engine` (`Ctrl+C`), then start it again.
-   * Refresh the browser and click **Recover Region #0 from World**.
-   * All of your strings, integers, lists, hashes, sets, and overflow books are reconstructed straight from Minecraft!
+## 5. Try the Live Experience
 
-## Step 5: Automated Live End-to-End Verification
+1. Visit **http://localhost:3000** and click **Build My Database**.
+2. Pick **I don't know Redis** (plain-English controls + visual tour) or **I know Redis** (raw RESP2 CLI) while Steve, Kai & Ari fly in and construct your warehouse live behind the card.
+3. Run a multi-key write (`Watch 3 bots work` or `MSET a 1 b 2 c 3`) and watch all three bots walk around each other to open three separate chests in parallel.
+4. Click any 3D chest or barrel to inspect the real Minecraft items inside.
+5. Prove cold restart recovery:
+   * Kill `npm run dev:engine` (`Ctrl+C`) and start it again.
+   * Refresh the browser and click **Recover Region #0** — every key, list, hash barrel, set, overflow book, and TTL comes straight back from Minecraft.
 
-With PaperMC 1.20.4 running, you can run the full automated E2E + kill/restart reconstruction verifier:
+---
+
+## 6. Run the Automated Live E2E & Cold-Restart Suite
+
+With PaperMC 1.20.4 running, verify every Redis command, parallel `MSET`, Book & Quill overflow, TCP `6379` RESP2, and a full kill/restart recovery automatically:
 
 ```powershell
 npm run test:e2e
 ```
 
-## Optional: Connect with `redis-cli`
+## Optional: Use Standard `redis-cli`
 
-Once a database is active on the engine, connect directly over TCP port `6379`:
+Once any database is active, talk straight to Minecraft from `redis-cli`:
 
 ```powershell
 redis-cli -h 127.0.0.1 -p 6379 PING
-redis-cli -h 127.0.0.1 -p 6379 SET hello "from redis-cli"
-redis-cli -h 127.0.0.1 -p 6379 GET hello
+redis-cli -h 127.0.0.1 -p 6379 SET player "Steve"
+redis-cli -h 127.0.0.1 -p 6379 GET player
 ```

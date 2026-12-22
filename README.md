@@ -1,82 +1,74 @@
-# Redisn't
+<p align="center">
+  <img src="docs/assets/banner.jpg" alt="Redisn't — Open-wall Minecraft database warehouse diorama" width="100%" />
+</p>
 
-**Redis, but it's Minecraft's problem now.**
+<h1 align="center">Redisn't</h1>
 
-Redisn't is a from-scratch implementation of Redis (inspired by the [CodeCrafters Redis challenge](https://app.codecrafters.io/courses/redis/overview)) where **Minecraft chests, barrels, and items are the actual authoritative storage medium**, operated physically by autonomous Creative-mode [Mineflayer](https://github.com/PrismarineJS/mineflayer) workers and exposed through an interactive 3D web playground.
+<p align="center">
+  <strong>Redis, but it's Minecraft's problem now.</strong><br/>
+  A from-scratch Redis implementation where real Minecraft chests and barrels are the authoritative storage engine, operated physically by autonomous Mineflayer workers.
+</p>
 
-> **Zero Minecraft plugins. Zero mods. Zero hidden SQL/Redis/filesystem database.**
-> Kill the Node.js engine process, restart it from scratch, and the workers walk the room, open every chest and barrel, and reconstruct 100% of your database directly from the Minecraft world.
+<p align="center">
+  <a href="docs/getting-started.md">Quickstart</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="docs/commands.md">Commands</a> ·
+  <a href="docs/deployment.md">Deployment</a> ·
+  <a href="LICENSE">AGPL-3.0</a>
+</p>
 
 ---
 
-## Architecture Overview
+> **Zero Minecraft plugins. Zero mods. Zero hidden database behind the curtain.**
+> Kill the Node.js engine, boot it back up with empty RAM, and Steve, Kai & Ari literally walk around the room, open all 14 chests and barrels, and reconstruct 100% of your database directly from the Minecraft world.
 
-```text
-                        USERS (Browser / redis-cli)
-                             |                |
-                       HTTPS / WSS        TCP :6379
-                             v                |
-                    VERCEL FRONTEND           |
-                   (apps/web Next.js)         |
-                    - 3D Three.js View        |
-                    - Point X & Top-Down      |
-                    - RESP2 Terminal          |
-                    - Chest Slot Inspector    |
-                             |                |
-                             v                v
-                     PERSONAL VPS ENGINE (apps/engine)
-               +------------------------------------------+
-               |  RESP2 Parser & Redis Command Executor   |
-               |  FNV-1a Hash Bucketer & Lock Manager     |
-               |  Anonymous Sessions & Daily Reclamation  |
-               |  Pooled Self-OP'ing Mineflayer Workers   |
-               +------------------------------------------+
-                                    |
-                           Minecraft Protocol
-                                    v
-                  VANILLA / PAPERMC 1.20.4 (Zero Plugins)
-               +------------------------------------------+
-               |  Isolated Open-Wall Warehouse Regions    |
-               |  6 Hash-Bucket Chests (Strings / Ints)   |
-               |  2 List Chests | 2 Hash Barrels          |
-               |  2 Set Chests  | META & OVERFLOW Chests  |
-               +------------------------------------------+
+<p align="center">
+  <img src="docs/assets/playground-live.png" alt="Redisn't live 3D web playground with Steve, Kai, and Ari standing inside the open-wall Minecraft warehouse" width="100%" />
+</p>
+
+---
+
+## Wait… How Is This Actually Real?
+
+Inspired by the [CodeCrafters Redis challenge](https://app.codecrafters.io/courses/redis/overview), Redisn't splits cleanly into four honest layers — nothing is faked or pre-animated:
+
+```mermaid
+flowchart LR
+    U["Browser / redis-cli"] -->|"HTTPS / WSS"| W["Next.js 3D Studio<br/>(apps/web · Vercel)"]
+    U -->|"TCP :6379 (RESP2)"| E
+    W -->|"Live Events & Commands"| E["Node.js Redis Engine<br/>(apps/engine · VPS)<br/>RESP2 · Locks · A* Workers"]
+    E -->|"Mineflayer Protocol<br/>(Steve · Kai · Ari)"| M["PaperMC / Vanilla 1.20.4<br/>(Zero Plugins)<br/>Chests · Barrels · Item NBT"]
 ```
 
-### Honest Distinction: Physical Storage vs. Visualization
-
-| Layer | Responsibility | Authoritative Data? |
+| Layer | What It Actually Does | Holds Authoritative Data? |
 | :--- | :--- | :---: |
-| **Minecraft Server (PaperMC / Vanilla 1.20.4, zero plugins)** | Holds every physical room, chest, barrel, and item NBT record in world region files. | **YES** |
-| **Mineflayer Workers (`redisnt_1..N`)** | Connect as real Creative-mode players, build open-wall rooms live, walk to containers, open them, transfer items via vanilla `WindowClick` packets, and inspect inventories. | Reads/writes MC |
-| **Node.js Engine (`apps/engine`)** | Runs RESP2 parsing, Redis command semantics, per-container mutex locks, worker pooling, and ephemeral runtime index (fully discardable and reconstructible from Minecraft). | **NO** |
-| **Web Playground (`apps/web`)** | Renders real block placements, real worker coordinates, real chest open/close states, and real decoded chest slots over WebSockets. Never fabricates operations. | **NO** |
+| **Minecraft 1.20.4 (Zero Plugins)** | Stores every room, chest, barrel, and item NBT record in world region files. | **YES** |
+| **Mineflayer Workers (`Steve`, `Kai`, `Ari`)** | Connect as real Creative players, fly in to lay the floor, walk across aisles with collision avoidance, open lids, and move items via vanilla `WindowClick` packets. | Reads & writes MC |
+| **Node.js Engine (`apps/engine`)** | Parses real RESP2 frames, runs Redis semantics, holds per-chest mutex locks, and keeps a disposable runtime index rebuilt from Minecraft on boot. | **NO** |
+| **3D Studio (`apps/web`)** | Renders real block placements, real 20 Hz worker footsteps, real chest opens, and decoded slots — with both a plain-English **Simple** mode and a raw **RESP2 CLI**. | **NO** |
 
 ---
 
-## Physical Storage Mapping (Not Just Books!)
+## What Your Data Looks Like Inside Minecraft
 
-Every Redis data structure maps to visually distinct vanilla 1.20.4 containers and items using standard `display.Name` and `display.Lore` NBT (with `writable_book` reserved strictly for large-value overflow):
+No boring wall of identical books. Every Redis structure maps to visually distinct vanilla 1.20.4 containers and items using readable `display.Name` + `display.Lore` NBT (`writable_book` is reserved strictly for values over 3 KB):
 
-| Redis Data Type | Physical Container | Minecraft Item | Visual Behavior |
+| Redis Type | Physical Container | Minecraft Item | Visual Twist |
 | :--- | :--- | :--- | :--- |
-| **String** (≤ 3 KB) | `bucket-0..5` (Chests) | `paper` | Key as item name, value + metadata in lore |
-| **Integer / Counter** (`INCR`/`DECR`) | `bucket-0..5` (Chests) | `gold_nugget` | Stack count (1–64) mirrors small counts; exact int in lore |
-| **Large String** (> 3 KB) | `overflow-0` + `bucket-0..5` | `writable_book` + `compass` | Compass pointer in bucket → Book & Quill pages in overflow chest |
-| **List** (`LPUSH`/`RPUSH`/...) | `list-0..1` (Chests) | `emerald` | One emerald per element, ordered by sequence ID |
-| **Hash** (`HSET`/`HGET`/...) | `hash-0..1` (**Barrels**) | `name_tag` | Visually distinct barrels holding one Name Tag per `field → value` |
-| **Set** (`SADD`/`SMEMBERS`/...) | `set-0..1` (Chests) | `amethyst_shard` | One amethyst shard per unique member |
-| **Database Manifest** | `meta-0` (Chest) | `filled_map` | Stores `dbId`, `regionIndex`, timestamps, and schema version |
+| **String** (≤ 3 KB) | `bucket-0..5` (Chests) | `paper` | Key as the item tooltip name, value & TTL in lore |
+| **Integer / Counter** | `bucket-0..5` (Chests) | `gold_nugget` | Stack size (1–64) grows live as you `INCR` |
+| **Large String** (> 3 KB) | `overflow-0` + bucket | `writable_book` + `compass` | Compass in bucket points to Book & Quill pages in overflow |
+| **List** | `list-0..1` (Chests) | `emerald` | One Emerald per element with monotonic `seq` ordering |
+| **Hash** | `hash-0..1` (**Barrels**) | `name_tag` | Wooden barrels holding one Name Tag per `field → value` |
+| **Set** | `set-0..1` (Chests) | `amethyst_shard` | One Amethyst Shard per unique member |
+| **DB Manifest** | `meta-0` (Chest) | `filled_map` | Database ID, region index, expiry & schema version |
 
 ---
 
-## Quickstart (Windows PowerShell First)
+## Run It Locally in 3 Minutes (Windows PowerShell)
 
-### Prerequisites
-* **Node.js 20+** and **npm**
-* **Java 17** (required for PaperMC / Vanilla Minecraft 1.20.4)
+**Requirements:** Node.js 20+ and Java 17 (for PaperMC 1.20.4).
 
-### 1. Clone, Install, and Configure
 ```powershell
 git clone https://github.com/YOUR_USERNAME/redisnt.git
 cd redisnt
@@ -85,28 +77,32 @@ npm install
 npm run build
 ```
 
-### 2. Start Local PaperMC 1.20.4 (Zero Plugins)
-```powershell
-# Terminal 1 — downloads PaperMC 1.20.4 into gitignored .mc-server/ and starts it
-.\scripts\mc-server.ps1 start
-```
-*(macOS / Linux: `npm run mc:start`)*
+*(Optional, recommended if you own Minecraft)* Extract official 1.20.4 block textures, chest/player skins, item PNGs, and `.ogg` sounds locally (gitignored):
 
-### 3. Start the Engine and Web Playground
 ```powershell
-# Terminal 2 — Node.js RESP2 Engine + Mineflayer Worker Pool (HTTP :4000, TCP RESP2 :6379)
+.\scripts\extract-mc-assets.ps1
+```
+
+Now launch the three pieces in separate terminals:
+
+```powershell
+# Terminal 1 — Downloads & runs local PaperMC 1.20.4 (zero plugins, online-mode=false)
+.\scripts\mc-server.ps1 start
+
+# Terminal 2 — RESP2 Engine + Mineflayer Worker Pool (:4000 HTTP/WS, :6379 TCP)
 npm run dev:engine
 
-# Terminal 3 — Next.js 3D Playground (http://localhost:3000)
+# Terminal 3 — Full-Bleed 3D Playground (http://localhost:3000)
 npm run dev:web
 ```
 
-Open **http://localhost:3000**, click **Create My Minecraft Database**, and watch 3 Mineflayer workers physically build your open-wall warehouse live.
+*(macOS / Linux equivalents: `cp .env.example .env`, `npm run mc:assets`, `npm run mc:start`.)*
 
-You can also connect directly with standard `redis-cli` once a database is provisioned:
+Open **http://localhost:3000**, hit **Build My Database**, and watch Steve, Kai & Ari fly in to build your open-wall warehouse live. Prefer your terminal? Connect standard `redis-cli` straight to Minecraft:
+
 ```powershell
-redis-cli -h 127.0.0.1 -p 6379 SET username "Ahmad"
-redis-cli -h 127.0.0.1 -p 6379 GET username
+redis-cli -h 127.0.0.1 -p 6379 SET greeting "hello from minecraft"
+redis-cli -h 127.0.0.1 -p 6379 GET greeting
 ```
 
 ---
@@ -115,48 +111,37 @@ redis-cli -h 127.0.0.1 -p 6379 GET username
 
 | Category | Commands |
 | :--- | :--- |
-| **Server & Protocol** | `PING`, `ECHO`, `INFO`, `DBSIZE`, `COMMAND` (real RESP2 parser & encoder) |
+| **Protocol & Server** | `PING`, `ECHO`, `INFO`, `DBSIZE`, `COMMAND` (real binary-safe RESP2) |
 | **Keys & Expiry** | `DEL`, `EXISTS`, `KEYS` (glob), `TYPE`, `EXPIRE`, `TTL`, `PTTL` |
-| **Strings & Counters** | `SET` (`EX`, `PX`, `NX`, `XX`), `GET`, `MSET` (parallel 3-worker writes), `MGET`, `INCR`, `DECR` |
+| **Strings & Counters** | `SET` (`EX`, `PX`, `NX`, `XX`), `GET`, `MSET` *(parallel 3-worker writes)*, `MGET`, `INCR`, `DECR` |
 | **Lists** | `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LRANGE`, `LLEN` |
 | **Hashes** | `HSET`, `HGET`, `HDEL`, `HGETALL`, `HKEYS` |
 | **Sets** | `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD` |
 | **Transactions** | `MULTI`, `EXEC`, `DISCARD` |
 
-See [`docs/commands.md`](docs/commands.md) for full details and Redis-vs-Minecraft behavioral notes.
+---
+
+## Honest Numbers & Trade-Offs
+
+This is a real database engineering experiment, not a drop-in replacement for RAM-speed Redis:
+
+* **Latency:** Commands physically walk a bot across the room and open a chest (~400–2,800 ms depending on walking distance). Parallel `MSET` across 3 workers writes 3–6 keys in ~1.5–3.5 seconds.
+* **Room capacity:** Each standard chest/barrel has 27 slots (162 direct bucket slots, 54 list slots, 54 hash slots, 54 set slots, 27 large-book overflow slots per ephemeral 24-hour database).
+* **Offline-mode auth:** Multi-bot workers require `online-mode=false`. For public hosting (Aternos or paid host), keep the Minecraft address strictly in private VPS `.env` variables and enable `white-list=true`. See [docs/deployment.md](docs/deployment.md).
 
 ---
 
-## Honest Limitations & Performance Characteristics
+## Explore the Docs
 
-Redisn't is a database engineering demonstration, not a drop-in replacement for in-memory Redis:
-* **Physical latency:** Every read and write physically navigates a Mineflayer worker to a container, opens it, inspects/transfers slots, and closes it (~250–1,200 ms per command depending on worker travel distance).
-* **Per-container capacity:** Each standard chest or barrel holds 27 slots (6 hash-bucket chests = 162 direct key slots per ephemeral database; 54 list element slots; 54 hash field slots; 54 set member slots; 27 large-book overflow slots).
-* **Offline-mode security:** Running multiple bots without buying individual Mojang accounts requires `online-mode=false`. In production (e.g., Aternos or a dedicated host), keep the Minecraft server hostname strictly in private VPS `.env` variables and enable `white-list=true`. See [`docs/deployment.md`](docs/deployment.md).
-* **Chunk durability:** Minecraft flushes chunks to disk periodically and on `/save-all`; sudden hard crashes of the Minecraft server process can lose unsaved in-memory chunk ticks.
-
----
-
-## Documentation
-
-* [`docs/architecture.md`](docs/architecture.md) — Storage encoding, room geometry (`point_x` & Top-Down view), locking, worker pool, and cold recovery
-* [`docs/commands.md`](docs/commands.md) — Command reference, RESP2 examples, and Redis fidelity notes
-* [`docs/getting-started.md`](docs/getting-started.md) — Local Windows/Linux setup and live end-to-end verification guide
-* [`docs/deployment.md`](docs/deployment.md) — Production deployment on Vercel + VPS + Aternos / Paid PaperMC
-* [`docs/custom-textures.md`](docs/custom-textures.md) — Swapping in a custom Minecraft resource pack
-* [`CONTRIBUTING.md`](CONTRIBUTING.md) — Contributor guidelines and architectural invariants
-
----
-
-## Roadmap
-
-* Shulker-box cold-storage overflow tier (physical unpack/repack workbench pad)
-* Streams (`XADD`, `XRANGE`) and Sorted Sets (`ZADD`, `ZRANGE`)
-* Optional physical Write-Ahead Log (`WAL`) chest for multi-container crash atomicity
-* Multi-region automatic startup discovery scan
+* [docs/architecture.md](docs/architecture.md) — Room layout, NBT encoding, A\* walking, two-phase chest transfers & cold recovery
+* [docs/commands.md](docs/commands.md) — Every supported Redis command and what happens physically in Minecraft
+* [docs/getting-started.md](docs/getting-started.md) — Full local setup, `redis-cli` usage & automated E2E restart test
+* [docs/deployment.md](docs/deployment.md) — Production setup across Vercel, Personal VPS & Aternos/PaperMC
+* [docs/custom-textures.md](docs/custom-textures.md) — Extracting official Minecraft 1.20.4 assets or dropping in custom resource packs
+* [CONTRIBUTING.md](CONTRIBUTING.md) — Architectural ground rules & contributor workflow
 
 ---
 
 ## License
 
-Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [`LICENSE`](LICENSE).
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [LICENSE](LICENSE).

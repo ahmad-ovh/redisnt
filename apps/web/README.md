@@ -1,19 +1,17 @@
 # `@redisnt/web`
 
-Vercel-ready Next.js (App Router) + Tailwind CSS + Three.js interactive 3D playground for **Redisn't**.
+The Vercel-ready Next.js (App Router) + Tailwind CSS + Three.js spatial 3D playground for **Redisn't**.
 
-## Features
+## Highlights
 
-* **Full-Bleed 3D Warehouse Stage (`Warehouse3DView.tsx`)**: 100% viewport spatial canvas with warm diorama lighting, live block placements during room construction, articulated Mineflayer worker avatars interpolated from real coordinates, hinged chest lids that open on real `container_opened` events, cursor hover tooltips, and raycasted click-to-inspect containers.
-* **Choreographed Camera Modes**: Opens at the database's registered `point_x` (looking directly through the open South wall) with smooth `lerp` transitions to **Top-Down View** and free OrbitControls.
-* **Crisp 16×16 Procedural Pixel Textures (`lib/textures.ts`) & SVG Pixel Sprites (`ItemPixelIcon.tsx`)**: Uses `THREE.NearestFilter` block textures (with manifest-driven override support via `public/textures/custom/manifest.json`) and crisp pixel-art SVG item icons.
-* **Minimal Floating Command Dock (`CommandDock.tsx`)**: Press `/` to focus, run Redis commands, open on-demand example snippets, or expand full command history & raw RESP2 wire frames.
-* **Progressive-Disclosure Inspector Drawer (`InspectorDrawer.tsx`)**: Stays closed by default so the 3D warehouse breathes; opens on demand to filter Keys, inspect Mineflayer physical activity & command execution timings, or view the 2D warehouse blueprint map.
-* **Native `<dialog>` Chest & Barrel Inspector (`ChestInventoryDialog.tsx`)**: Authentic tactile 9×3 Minecraft container grid displaying real decoded NBT names, lore, stack counts, Redis keys/types, and a physical "Re-read in MC" trigger.
+* **Full-Bleed 3D Warehouse Stage (`Warehouse3DView.tsx`, `mcModels.ts`)** — Renders real block placements during live room construction, UV-mapped official Minecraft 1.20.4 Chests (with 3D latch & hinged lids) and Steve/Kai/Ari player models walking at 20 Hz, animated 5-frame sea lanterns, cursor hover tooltips, and click-to-inspect raycasting.
+* **Choreographed Cameras** — Opens at the database's registered `point_x` (front open-wall view) with smooth `lerp` transitions to **Top-Down** and free OrbitControls.
+* **Post-Build Interactive Onboarding (`OnboardingOverlay.tsx`)** — Right after clicking *Build My Database* (while the bots construct your room live behind the card), lets visitors pick **I don't know Redis** (plain-English controls & visual tour) or **I know Redis** (raw RESP2 CLI & architecture tour).
+* **Floating Spotlight Command Dock (`CommandDock.tsx`)** — Adapts seamlessly between plain-English **Simple** mode (`Label / Value → Save / Read` + one-click **Demos**) and raw **RESP2 CLI** mode (with expandable log & raw RESP2 wire frames), plus an instant **"How is this real?"** explainer (`i`).
+* **Progressive-Disclosure Inspector Drawer (`InspectorDrawer.tsx`)** — Stays closed by default so the 3D room breathes; opens on demand for filtered key rows, command timing breakdowns + live Mineflayer event feed, and the overhead 2D blueprint map.
+* **Authentic Minecraft 9×3 Inventory Dialog (`ChestInventoryDialog.tsx`)** & **Official `.ogg` Audio (`mcAudio.ts`)** — Native `<dialog>` showing pixelated official item PNGs, stack counts, NBT lore, and spatial Minecraft sound effects (chest creaks, barrel thuds, stone footsteps, item pops).
 
 ## Environment Variables
-
-Configure in `.env.local` (or Vercel Project Settings):
 
 ```env
 NEXT_PUBLIC_ENGINE_HTTP_URL=http://127.0.0.1:4000
