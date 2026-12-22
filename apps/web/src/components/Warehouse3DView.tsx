@@ -447,23 +447,36 @@ export function Warehouse3DView({
         }
       }
 
-      // Smoothly animate Minecraft workers from real Mineflayer coordinates
+      // Smoothly animate Minecraft workers from real 20Hz Mineflayer walking coordinates
       for (const wv of workerVisualsRef.current.values()) {
         const prevPos = wv.root.position.clone();
-        wv.root.position.lerp(wv.targetPos, Math.min(1, dt * 10));
-        const movedDist = prevPos.distanceTo(wv.root.position);
+        const distToTarget = prevPos.distanceTo(wv.targetPos);
+        // Smooth follow without snapping; crisp walking stride proportional to real speed
+        const followRate = distToTarget > 4 ? 14 : 16;
+        wv.root.position.lerp(wv.targetPos, Math.min(1, dt * followRate));
+        const stepDist = prevPos.distanceTo(wv.root.position);
+        const speed = dt > 0 ? stepDist / dt : 0;
 
-        const diff = ((wv.targetYaw - wv.root.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-        wv.root.rotation.y += diff * Math.min(1, dt * 12);
+        // If moving, orient body smoothly along direction of travel; otherwise face real Minecraft yaw
+        let desiredYaw = wv.targetYaw + Math.PI;
+        if (distToTarget > 0.15 && wv.status === 'moving') {
+          desiredYaw = Math.atan2(
+            wv.targetPos.x - prevPos.x,
+            wv.targetPos.z - prevPos.z
+          );
+        }
+        const diff = ((desiredYaw - wv.root.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        wv.root.rotation.y += diff * Math.min(1, dt * 14);
 
-        const isMoving = movedDist > 0.005 || wv.status === 'moving';
-        const swing = isMoving ? Math.sin(elapsed * 12) * 0.55 : 0;
-        wv.leftLeg.rotation.x = swing;
-        wv.rightLeg.rotation.x = -swing;
-        wv.rightArm.rotation.x =
+        const isMoving = speed > 0.35 || (wv.status === 'moving' && distToTarget > 0.08);
+        const swing = isMoving ? Math.sin(elapsed * 11) * 0.62 : 0;
+        wv.leftLeg.rotation.x += (swing - wv.leftLeg.rotation.x) * Math.min(1, dt * 18);
+        wv.rightLeg.rotation.x += (-swing - wv.rightLeg.rotation.x) * Math.min(1, dt * 18);
+        const armTarget =
           wv.status === 'operating' || wv.status === 'building'
-            ? -0.9 + Math.sin(elapsed * 16) * 0.35
-            : -swing * 0.5;
+            ? -1.05 + Math.sin(elapsed * 16) * 0.32
+            : -swing * 0.55;
+        wv.rightArm.rotation.x += (armTarget - wv.rightArm.rotation.x) * Math.min(1, dt * 18);
       }
 
       // Animate hinged chest lids strictly from real container_opened events

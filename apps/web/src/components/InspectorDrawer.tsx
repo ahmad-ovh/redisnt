@@ -9,7 +9,7 @@ import type {
   RoomBlueprint,
   WorkerSnapshot
 } from '@redisnt/shared';
-import { Search, X } from 'lucide-react';
+import { MagnifyingGlass, X } from '@phosphor-icons/react';
 import { ItemPixelIcon } from './ItemPixelIcon';
 import { StorageMap2D } from './StorageMap2D';
 
@@ -111,7 +111,7 @@ export function InspectorDrawer({
         {tab === 'keys' && (
           <div className="space-y-2.5">
             <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/30 px-2.5 py-1.5">
-              <Search className="h-3.5 w-3.5 text-[#78716c]" />
+              <MagnifyingGlass className="h-3.5 w-3.5 text-[#78716c]" weight="bold" />
               <input
                 type="search"
                 value={query}

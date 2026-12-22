@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { CommandTrace, OperationEvent, WorkerSnapshot } from '@redisnt/shared';
-import { ChevronDown, ChevronUp, CornerDownLeft, Sparkles } from 'lucide-react';
+import { ArrowElbowDownLeft, CaretDown, CaretUp, Sparkle } from '@phosphor-icons/react';
 
 interface CommandDockProps {
   disabled: boolean;
@@ -230,7 +230,7 @@ export function CommandDock({
               }`}
               title="Try example Redis commands"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkle className="h-3.5 w-3.5" weight="duotone" />
               <span className="hidden sm:inline">Examples</span>
             </button>
 
@@ -240,7 +240,7 @@ export function CommandDock({
               className="inline-flex items-center gap-1.5 rounded-xl bg-red-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-400 disabled:opacity-35"
             >
               <span>{running ? 'Running' : 'Run'}</span>
-              <CornerDownLeft className="h-3.5 w-3.5" />
+              <ArrowElbowDownLeft className="h-3.5 w-3.5" weight="bold" />
             </button>
           </form>
 
@@ -268,9 +268,9 @@ export function CommandDock({
               >
                 <span>{expandedHistory ? 'Hide log' : `Log (${traces.length})`}</span>
                 {expandedHistory ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <CaretDown className="h-3.5 w-3.5" weight="bold" />
                 ) : (
-                  <ChevronUp className="h-3.5 w-3.5" />
+                  <CaretUp className="h-3.5 w-3.5" weight="bold" />
                 )}
               </button>
             </div>

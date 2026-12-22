@@ -14,14 +14,14 @@ import {
   type WorkerSnapshot
 } from '@redisnt/shared';
 import {
+  ArrowCounterClockwise,
+  ArrowsClockwise,
   Clock,
-  Download,
-  Layers,
-  MoreHorizontal,
-  RefreshCw,
-  RotateCcw,
-  Trash2
-} from 'lucide-react';
+  DotsThree,
+  DownloadSimple,
+  Stack,
+  Trash
+} from '@phosphor-icons/react';
 import {
   deleteDatabase,
   ENGINE_WS_URL,
@@ -353,7 +353,7 @@ export function PlaygroundApp() {
     return (
       <main className="flex h-screen w-screen items-center justify-center bg-[#0c0b0a] text-[#a8a095]">
         <div className="flex items-center gap-2.5 font-mono text-xs">
-          <RefreshCw className="h-3.5 w-3.5 animate-spin text-red-400" />
+          <ArrowsClockwise className="h-3.5 w-3.5 animate-spin text-red-400" weight="bold" />
           Connecting to Redisn&apos;t…
         </div>
       </main>
@@ -528,7 +528,7 @@ export function PlaygroundApp() {
               : 'text-[#d6cec3] hover:text-[#faf7f2]'
           }`}
         >
-          <Layers className="h-3.5 w-3.5 text-red-400" />
+          <Stack className="h-3.5 w-3.5 text-red-400" weight="duotone" />
           <span>Keys</span>
           <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-[#f5f0e8]">
             {snapshot.keys.length}
@@ -543,14 +543,14 @@ export function PlaygroundApp() {
             aria-label="Database actions"
             className="hud-glass rounded-xl p-2 text-[#b8afa4] transition hover:text-[#faf7f2]"
           >
-            <MoreHorizontal className="h-4 w-4" />
+            <DotsThree className="h-4 w-4" weight="bold" />
           </button>
 
           {menuOpen && (
             <div className="hud-glass absolute right-0 mt-2 w-56 overflow-hidden rounded-xl p-1.5 text-xs">
               <div className="flex items-center justify-between px-2.5 py-1.5 font-mono text-[11px] text-[#8f867b]">
                 <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-3 w-3 text-amber-400" />
+                  <Clock className="h-3.5 w-3.5 text-amber-400" weight="duotone" />
                   Expires in
                 </span>
                 <span className="text-[#d6cec3]">{countdown}</span>
@@ -563,7 +563,7 @@ export function PlaygroundApp() {
                 disabled={reconstructing || snapshot.status !== 'ready'}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#e7e0d6] transition hover:bg-white/[0.07] disabled:opacity-40"
               >
-                <RotateCcw className={`h-3.5 w-3.5 ${reconstructing ? 'animate-spin' : ''}`} />
+                <ArrowCounterClockwise className={`h-3.5 w-3.5 ${reconstructing ? 'animate-spin' : ''}`} weight="bold" />
                 Reconstruct from Minecraft
               </button>
 
@@ -572,7 +572,7 @@ export function PlaygroundApp() {
                 onClick={() => setMenuOpen(false)}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[#e7e0d6] transition hover:bg-white/[0.07]"
               >
-                <Download className="h-3.5 w-3.5" />
+                <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
                 Export JSON
               </a>
 
@@ -581,7 +581,7 @@ export function PlaygroundApp() {
                 onClick={() => setMenuOpen(false)}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[#e7e0d6] transition hover:bg-white/[0.07]"
               >
-                <Download className="h-3.5 w-3.5" />
+                <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
                 Export RESP2
               </a>
 
@@ -592,7 +592,7 @@ export function PlaygroundApp() {
                 onClick={handleResetDatabase}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-red-400 transition hover:bg-red-500/15"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash className="h-3.5 w-3.5" weight="duotone" />
                 Reset Warehouse
               </button>
             </div>

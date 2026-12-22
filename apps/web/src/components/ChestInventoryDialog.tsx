@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { ContainerSnapshot, SlotItemSnapshot } from '@redisnt/shared';
-import { RefreshCw, X } from 'lucide-react';
+import { ArrowsClockwise, X } from '@phosphor-icons/react';
 import { ItemPixelIcon } from './ItemPixelIcon';
 
 interface ChestInventoryDialogProps {
@@ -125,7 +125,7 @@ export function ChestInventoryDialog({
                 disabled={inspecting}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-[#e7e0d6] transition hover:bg-white/[0.1] disabled:opacity-45"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${inspecting ? 'animate-spin' : ''}`} />
+                <ArrowsClockwise className={`h-3.5 w-3.5 ${inspecting ? 'animate-spin' : ''}`} weight="bold" />
                 {inspecting ? 'Opening...' : 'Re-read in MC'}
               </button>
               <form method="dialog">
