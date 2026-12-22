@@ -203,7 +203,8 @@ export function buildRoomBlueprint(
     const spec: ContainerSpec = {
       ...item,
       pos: { x: ox + 1, y: oy + 1, z: oz + dz },
-      standPos: { x: ox + 2, y: oy + 1, z: oz + dz },
+      // Offset meta-0 stand tile by +1 Z so it never collides with bucket-0's (ox+2, oz+2)
+      standPos: { x: ox + 2, y: oy + 1, z: oz + (dz === 2 ? 3 : dz) },
       facing: 'east'
     };
     containers.push(spec);
@@ -229,7 +230,8 @@ export function buildRoomBlueprint(
     const spec: ContainerSpec = {
       ...item,
       pos: { x: ox + ROOM_WIDTH - 2, y: oy + 1, z: oz + dz },
-      standPos: { x: ox + ROOM_WIDTH - 3, y: oy + 1, z: oz + dz },
+      // Offset hash-0 stand tile by +1 Z so it never collides with bucket-5's (ox+12, oz+2)
+      standPos: { x: ox + ROOM_WIDTH - 3, y: oy + 1, z: oz + (dz === 2 ? 3 : dz) },
       facing: 'west'
     };
     containers.push(spec);

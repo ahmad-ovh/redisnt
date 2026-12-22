@@ -38,6 +38,8 @@ interface PooledWorker {
   currentTask: string | null;
   assignedDbId: string | null;
   targetContainerId: string | null;
+  reservedTile: { x: number; z: number } | null;
+  idleReturnTimer: NodeJS.Timeout | null;
   lastActiveAt: number;
   opReady: boolean;
   connectingPromise: Promise<Bot> | null;
@@ -103,6 +105,8 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         currentTask: null,
         assignedDbId: null,
         targetContainerId: null,
+        reservedTile: null,
+        idleReturnTimer: null,
         lastActiveAt: 0,
         opReady: username === config.mcSeedOpUser,
         connectingPromise: null,
@@ -160,9 +164,14 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
   releaseDbWorkers(dbId: string): void {
     for (const w of this.workers) {
       if (w.assignedDbId === dbId) {
+        if (w.idleReturnTimer) {
+          clearTimeout(w.idleReturnTimer);
+          w.idleReturnTimer = null;
+        }
         w.assignedDbId = null;
         w.currentTask = null;
         w.targetContainerId = null;
+        w.reservedTile = null;
         if (w.bot) {
           try {
             w.bot.quit('released');
@@ -203,6 +212,10 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     this.isShuttingDown = true;
     if (this.idleTimer) clearInterval(this.idleTimer);
     for (const w of this.workers) {
+      if (w.idleReturnTimer) {
+        clearTimeout(w.idleReturnTimer);
+        w.idleReturnTimer = null;
+      }
       if (w.bot) {
         try {
           w.bot.quit('shutdown');
@@ -315,19 +328,19 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
       defaultMove.allowSprinting = true;
       bot.pathfinder.setMovements(defaultMove);
 
-      // Track live physical movement to stream to frontend
+      // Track live physical movement at 20 Hz (50ms) for smooth 3D walking animation
       let lastEmit = 0;
       bot.on('move', () => {
         if (!bot.entity) return;
         w.pos = {
-          x: Number(bot.entity.position.x.toFixed(2)),
-          y: Number(bot.entity.position.y.toFixed(2)),
-          z: Number(bot.entity.position.z.toFixed(2))
+          x: Number(bot.entity.position.x.toFixed(3)),
+          y: Number(bot.entity.position.y.toFixed(3)),
+          z: Number(bot.entity.position.z.toFixed(3))
         };
         w.yaw = bot.entity.yaw;
         w.pitch = bot.entity.pitch;
         const now = Date.now();
-        if (now - lastEmit >= 120) {
+        if (now - lastEmit >= 50) {
           lastEmit = now;
           this.broadcastWorker(w);
         }
@@ -428,56 +441,314 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
   }
 
   /**
-   * Moves a worker physically to `target` using mineflayer-pathfinder (with close-range tolerance).
+   * Computes a collision-free waypoint path on the warehouse interior floor using A*
+   * while routing around containers and other active Mineflayer workers.
    */
-  private async moveWorkerTo(worker: PooledWorker, target: SharedVec3): Promise<number> {
+  private planCollisionFreeWaypoints(
+    worker: PooledWorker,
+    blueprint: RoomBlueprint,
+    startPos: SharedVec3,
+    goalPos: SharedVec3
+  ): Array<{ x: number; z: number }> {
+    const { origin, width, depth } = blueprint;
+    const minX = origin.x + 1;
+    const maxX = origin.x + width - 2;
+    const minZ = origin.z + 1;
+    const maxZ = origin.z + depth - 2;
+
+    const clampX = (x: number) => Math.max(minX, Math.min(maxX, Math.floor(x)));
+    const clampZ = (z: number) => Math.max(minZ, Math.min(maxZ, Math.floor(z)));
+
+    const sx = clampX(startPos.x);
+    const sz = clampZ(startPos.z);
+    const gx = clampX(goalPos.x);
+    const gz = clampZ(goalPos.z);
+
+    if (sx === gx && sz === gz) return [{ x: gx, z: gz }];
+
+    const blocked = new Set<string>();
+    for (const c of blueprint.containers) {
+      blocked.add(`${c.pos.x},${c.pos.z}`);
+    }
+
+    // Soft-avoid tiles occupied or reserved by peer workers in the same room
+    const peerPenalty = new Map<string, number>();
+    for (const peer of this.workers) {
+      if (peer.id === worker.id || peer.assignedDbId !== worker.assignedDbId || !peer.bot?.entity) continue;
+      const px = Math.floor(peer.bot.entity.position.x);
+      const pz = Math.floor(peer.bot.entity.position.z);
+      peerPenalty.set(`${px},${pz}`, 18);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = `${px + dx},${pz + dz}`;
+        peerPenalty.set(nk, Math.max(peerPenalty.get(nk) ?? 0, 5));
+      }
+      if (peer.reservedTile) {
+        const rk = `${peer.reservedTile.x},${peer.reservedTile.z}`;
+        peerPenalty.set(rk, Math.max(peerPenalty.get(rk) ?? 0, 14));
+      }
+    }
+
+    const key = (x: number, z: number) => `${x},${z}`;
+    const startKey = key(sx, sz);
+    const goalKey = key(gx, gz);
+
+    const gScore = new Map<string, number>([[startKey, 0]]);
+    const fScore = new Map<string, number>([[startKey, Math.abs(gx - sx) + Math.abs(gz - sz)]]);
+    const cameFrom = new Map<string, string>();
+    const open = new Set<string>([startKey]);
+    const closed = new Set<string>();
+
+    const dirs: Array<[number, number, number]> = [
+      [1, 0, 1],
+      [-1, 0, 1],
+      [0, 1, 1],
+      [0, -1, 1]
+    ];
+
+    let found = false;
+    while (open.size > 0) {
+      let currentKey = '';
+      let bestF = Infinity;
+      for (const k of open) {
+        const f = fScore.get(k) ?? Infinity;
+        if (f < bestF) {
+          bestF = f;
+          currentKey = k;
+        }
+      }
+      if (currentKey === goalKey) {
+        found = true;
+        break;
+      }
+
+      open.delete(currentKey);
+      closed.add(currentKey);
+
+      const [cx, cz] = currentKey.split(',').map(Number);
+      const curG = gScore.get(currentKey) ?? Infinity;
+
+      for (const [dx, dz, stepCost] of dirs) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < minX || nx > maxX || nz < minZ || nz > maxZ) continue;
+        const nk = key(nx, nz);
+        if (closed.has(nk)) continue;
+        if (blocked.has(nk) && nk !== goalKey) continue;
+
+        const extra = nk === goalKey ? 0 : (peerPenalty.get(nk) ?? 0);
+        const tentativeG = curG + stepCost + extra;
+        if (tentativeG < (gScore.get(nk) ?? Infinity)) {
+          cameFrom.set(nk, currentKey);
+          gScore.set(nk, tentativeG);
+          fScore.set(nk, tentativeG + Math.abs(gx - nx) + Math.abs(gz - nz));
+          open.add(nk);
+        }
+      }
+    }
+
+    if (!found) {
+      return [{ x: gx, z: gz }];
+    }
+
+    // Reconstruct tile path and simplify collinear segments into clean corner waypoints
+    const rawPath: Array<{ x: number; z: number }> = [];
+    let cur: string | undefined = goalKey;
+    while (cur && cur !== startKey) {
+      const [x, z] = cur.split(',').map(Number);
+      rawPath.push({ x, z });
+      cur = cameFrom.get(cur);
+    }
+    rawPath.reverse();
+    if (rawPath.length <= 2) return rawPath;
+
+    const simplified: Array<{ x: number; z: number }> = [];
+    let prevX = sx;
+    let prevZ = sz;
+    for (let i = 0; i < rawPath.length; i++) {
+      const pt = rawPath[i];
+      const next = rawPath[i + 1];
+      if (!next) {
+        simplified.push(pt);
+        break;
+      }
+      const d1x = pt.x - prevX;
+      const d1z = pt.z - prevZ;
+      const d2x = next.x - pt.x;
+      const d2z = next.z - pt.z;
+      if (d1x !== d2x || d1z !== d2z) {
+        simplified.push(pt);
+      }
+      prevX = pt.x;
+      prevZ = pt.z;
+    }
+    return simplified;
+  }
+
+  /**
+   * Walks a worker physically across the warehouse floor from A to B using real
+   * Minecraft WASD steering (`forward` + `sprint` + `look`) along our collision-free
+   * A* floor waypoints. NEVER teleports inside the room and avoids peer collisions!
+   */
+  private async moveWorkerTo(
+    worker: PooledWorker,
+    target: SharedVec3,
+    blueprint?: RoomBlueprint,
+    reachTolerance = 0.65
+  ): Promise<number> {
     const bot = worker.bot;
     if (!bot || !bot.entity) throw new Error(`Worker ${worker.username} disconnected`);
 
+    if (worker.idleReturnTimer) {
+      clearTimeout(worker.idleReturnTimer);
+      worker.idleReturnTimer = null;
+    }
+
     const start = Date.now();
-    const current = bot.entity.position;
-    if (current.distanceTo(new Vec3(target.x, target.y, target.z)) <= 2.2) {
+    const targetCenter = new Vec3(target.x + 0.5, target.y, target.z + 0.5);
+    const flatDist = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+      Math.hypot(a.x - b.x, a.z - b.z);
+
+    if (flatDist(bot.entity.position, targetCenter) <= reachTolerance) {
       return Date.now() - start;
     }
 
     worker.status = 'moving';
+    worker.reservedTile = { x: Math.floor(target.x), z: Math.floor(target.z) };
     this.broadcastWorker(worker);
 
+    // Ensure bot is grounded (not hovering in Creative flight) so walking physics run cleanly
     try {
-      const goal = new goals.GoalNear(Math.floor(target.x), Math.floor(target.y), Math.floor(target.z), 1);
-      await Promise.race([
-        bot.pathfinder.goto(goal),
-        sleep(2500).then(() => {
-          bot.pathfinder.stop();
-        })
-      ]);
+      bot.creative.stopFlying();
     } catch {
-      try {
-        bot.pathfinder.stop();
-      } catch {
-        // ignore
-      }
+      // ignore
     }
-
+    try {
+      bot.pathfinder.stop();
+    } catch {
+      // ignore
+    }
     bot.clearControlStates();
 
-    // If still out of interaction reach (> 3.0 blocks), teleport cleanly to standing tile
-    const after = bot.entity.position;
-    if (after.distanceTo(new Vec3(target.x + 0.5, target.y, target.z + 0.5)) > 3.0) {
-      bot.chat(`/tp ${worker.username} ${target.x + 0.5} ${target.y} ${target.z + 0.5}`);
-      // Wait for server teleport position sync
-      const deadline = Date.now() + 1200;
-      while (Date.now() < deadline) {
-        await sleep(50);
-        if (bot.entity.position.distanceTo(new Vec3(target.x + 0.5, target.y, target.z + 0.5)) < 1.2) {
-          break;
+    const waypoints = blueprint
+      ? this.planCollisionFreeWaypoints(
+          worker,
+          blueprint,
+          {
+            x: bot.entity.position.x,
+            y: bot.entity.position.y,
+            z: bot.entity.position.z
+          },
+          target
+        )
+      : [{ x: Math.floor(target.x), z: Math.floor(target.z) }];
+
+    const maxWalkDeadline = Date.now() + 12_000;
+
+    try {
+      for (let i = 0; i < waypoints.length; i++) {
+        const wp = waypoints[i];
+        const isFinal = i === waypoints.length - 1;
+        const wpTarget = { x: wp.x + 0.5, z: wp.z + 0.5 };
+        const tol = isFinal ? reachTolerance : 0.65;
+        const wpDeadline = Math.min(maxWalkDeadline, Date.now() + 4500);
+
+        while (Date.now() < wpDeadline && bot.entity) {
+          const pos = bot.entity.position;
+          let dx = wpTarget.x - pos.x;
+          let dz = wpTarget.z - pos.z;
+          const dist = Math.hypot(dx, dz);
+
+          if (dist <= tol) break;
+
+          // Real-time soft peer separation ONLY while cruising en route (never push away from own final chest tile!)
+          if (dist > 1.8) {
+            for (const peer of this.workers) {
+              if (
+                peer.id === worker.id ||
+                peer.assignedDbId !== worker.assignedDbId ||
+                !peer.bot?.entity
+              ) {
+                continue;
+              }
+              const pPos = peer.bot.entity.position;
+              const pdx = pos.x - pPos.x;
+              const pdz = pos.z - pPos.z;
+              const pDist = Math.hypot(pdx, pdz);
+              if (pDist > 0.01 && pDist < 1.25) {
+                const push = (1.25 - pDist) * 0.75;
+                dx += (pdx / pDist) * push;
+                dz += (pdz / pDist) * push;
+              }
+            }
+          }
+
+          // Compute exact Mineflayer yaw facing (dx, dz): yaw = atan2(-dx, -dz)
+          const desiredYaw = Math.atan2(-dx, -dz);
+          await bot.look(desiredYaw, 0, true);
+
+          bot.setControlState('forward', true);
+          bot.setControlState('sprint', dist > 1.35);
+          bot.setControlState('sneak', false);
+
+          // If standing on a lower block (e.g. y < target.y), step up cleanly
+          bot.setControlState('jump', pos.y < target.y - 0.15);
+
+          await sleep(45);
         }
       }
-      await sleep(80);
+    } finally {
+      bot.clearControlStates();
     }
 
-    bot.clearControlStates();
+    // Allow 1 physics tick for sprint momentum to settle cleanly before opening chests
+    await sleep(75);
+
+    if (bot.entity) {
+      worker.pos = {
+        x: Number(bot.entity.position.x.toFixed(3)),
+        y: Number(bot.entity.position.y.toFixed(3)),
+        z: Number(bot.entity.position.z.toFixed(3))
+      };
+      worker.yaw = bot.entity.yaw;
+      this.broadcastWorker(worker);
+    }
     return Date.now() - start;
+  }
+
+  /**
+   * Schedules a graceful walk back to the worker's open-floor rest bay after finishing
+   * a container task so aisles stay clear and workers never block chests.
+   */
+  private scheduleIdleBayReturn(worker: PooledWorker, blueprint: RoomBlueprint): void {
+    if (worker.idleReturnTimer) {
+      clearTimeout(worker.idleReturnTimer);
+    }
+    const dbId = worker.assignedDbId;
+    worker.idleReturnTimer = setTimeout(() => {
+      worker.idleReturnTimer = null;
+      if (!worker.bot || worker.status !== 'idle' || worker.assignedDbId !== dbId) return;
+      const bay = blueprint.workerSpawns[worker.slotIndex % blueprint.workerSpawns.length];
+      if (!bay) return;
+      const dist = dist3(worker.pos, bay);
+      if (dist < 1.5) return;
+
+      void this.runOnWorker(worker, async () => {
+        if (!worker.bot || worker.status !== 'idle' || worker.assignedDbId !== dbId) return;
+        worker.currentTask = 'Returning to floor bay';
+        await this.moveWorkerTo(worker, { x: Math.floor(bay.x), y: bay.y, z: Math.floor(bay.z) }, blueprint, 1.2);
+        // Face south toward Point X camera cleanly when resting
+        try {
+          await worker.bot.look(Math.PI, 0, true);
+        } catch {
+          // ignore
+        }
+        worker.status = 'idle';
+        worker.currentTask = null;
+        worker.reservedTile = null;
+        this.broadcastWorker(worker);
+      }).catch(() => {});
+    }, 1400);
+    worker.idleReturnTimer.unref();
   }
 
   /**
@@ -498,6 +769,11 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         bot.pathfinder.stop();
         bot.clearControlStates();
         bot.setControlState('sneak', false);
+
+        // If outside comfortable interaction reach (> 3.4 blocks), walk closer physically
+        if (bot.entity && bot.entity.position.distanceTo(targetVec.offset(0.5, 0.5, 0.5)) > 3.4) {
+          await this.moveWorkerTo(worker, { x: pos.x, y: pos.y, z: pos.z }, undefined, 1.8);
+        }
 
         // Close any lingering window before opening a new one
         if (bot.currentWindow) {
@@ -551,13 +827,15 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     );
     await sleep(350);
 
-    // Position all 3 workers inside the work zone
+    // Position all 3 workers inside the work zone (only teleport if spawning from afar)
     await Promise.all(
       workers.map(async (w, idx) => {
         const sp = blueprint.workerSpawns[idx % blueprint.workerSpawns.length];
         w.status = 'building';
         w.currentTask = 'Constructing database warehouse';
-        w.bot!.chat(`/tp ${w.username} ${sp.x} ${sp.y} ${sp.z}`);
+        if (!w.bot?.entity || dist3(w.pos, sp) > 18) {
+          w.bot!.chat(`/tp ${w.username} ${sp.x} ${sp.y} ${sp.z}`);
+        }
         this.broadcastWorker(w);
       })
     );
@@ -608,8 +886,8 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
             if (bot.entity && dist3(
               { x: bot.entity.position.x, y: bot.entity.position.y, z: bot.entity.position.z },
               vantage
-            ) > 4.5) {
-              await this.moveWorkerTo(worker, vantage);
+            ) > 4.2) {
+              await this.moveWorkerTo(worker, vantage, blueprint, 2.0);
             }
 
             worker.status = 'building';
@@ -745,7 +1023,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
           containerId,
           summary: `${worker.username} navigating to ${spec.label} (${spec.pos.x}, ${spec.pos.y}, ${spec.pos.z})`
         });
-        const travelMs = await this.moveWorkerTo(worker, spec.standPos);
+        const travelMs = await this.moveWorkerTo(worker, spec.standPos, ctx.blueprint, 1.15);
 
         const cStart = Date.now();
         worker.status = 'operating';
@@ -791,7 +1069,9 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         worker.status = 'idle';
         worker.currentTask = null;
         worker.targetContainerId = null;
+        worker.reservedTile = null;
         this.broadcastWorker(worker);
+        this.scheduleIdleBayReturn(worker, ctx.blueprint);
 
         return {
           slots: decoded,
@@ -847,7 +1127,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
           containerId,
           summary: `${worker.username} moving to ${spec.label} (${spec.pos.x}, ${spec.pos.y}, ${spec.pos.z})`
         });
-        const travelMs = await this.moveWorkerTo(worker, spec.standPos);
+        const travelMs = await this.moveWorkerTo(worker, spec.standPos, ctx.blueprint, 1.15);
 
         const cStart = Date.now();
         worker.status = 'operating';
@@ -1017,7 +1297,9 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         worker.status = 'idle';
         worker.currentTask = null;
         worker.targetContainerId = null;
+        worker.reservedTile = null;
         this.broadcastWorker(worker);
+        this.scheduleIdleBayReturn(worker, ctx.blueprint);
 
         return {
           result,
