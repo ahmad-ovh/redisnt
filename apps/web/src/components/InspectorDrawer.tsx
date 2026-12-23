@@ -10,6 +10,7 @@ import type {
   WorkerSnapshot
 } from '@redisnt/shared';
 import { MagnifyingGlass, X } from '@phosphor-icons/react';
+import { withCrewNames } from '@/lib/crew';
 import { ItemPixelIcon } from './ItemPixelIcon';
 import { StorageMap2D } from './StorageMap2D';
 
@@ -216,7 +217,7 @@ export function InspectorDrawer({
                       <span className="text-red-400/90">{ev.stage}</span>
                       <span>{new Date(ev.timestamp).toLocaleTimeString()}</span>
                     </div>
-                    <div className="mt-0.5 leading-snug">{ev.summary}</div>
+                    <div className="mt-0.5 leading-snug">{withCrewNames(ev.summary, workers)}</div>
                   </div>
                 ))}
               </div>

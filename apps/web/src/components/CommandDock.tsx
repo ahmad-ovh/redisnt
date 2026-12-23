@@ -11,6 +11,7 @@ import {
   Terminal,
   X
 } from '@phosphor-icons/react';
+import { crewMember, withCrewNames } from '@/lib/crew';
 import { GRAND_TOUR, type Showcase } from '@/lib/showcases';
 import type { ShowcaseProgress } from '@/lib/useShowcase';
 import { ShowcaseCaption, ShowcaseMenu } from './ShowcasePanel';
@@ -40,8 +41,6 @@ const CLI_EXAMPLES: Array<{ label: string; desc: string; cmd: string }> = [
   { label: 'HSET barrel', desc: 'Stores Name Tags inside a Hash Barrel', cmd: 'HSET user:alex role "Engineer" stack "Minecraft"' },
   { label: 'SADD set', desc: 'Places Amethyst Shards in a Set chest', cmd: 'SADD tags redis minecraft mineflayer' }
 ];
-
-const WORKER_DOT = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
 
 function escapeRedisArg(val: string): string {
   const escaped = val.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -179,16 +178,16 @@ export function CommandDock({
               <span key={w.id} className="inline-flex items-center gap-1.5 font-mono text-[#b8afa4]">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${w.status !== 'idle' ? 'animate-pulse' : ''}`}
-                  style={{ backgroundColor: WORKER_DOT[i % WORKER_DOT.length] }}
+                  style={{ backgroundColor: crewMember(i).color }}
                 />
-                <span>{w.username}</span>
+                <span>{crewMember(i).name}</span>
               </span>
             ))}
           </div>
           {busyWorker?.currentTask ? (
-            <span className="truncate font-mono text-[#9b9286]">{busyWorker.currentTask}</span>
+            <span className="truncate font-mono text-[#9b9286]">{withCrewNames(busyWorker.currentTask, workers)}</span>
           ) : latestEvent && latestEvent.stage !== 'recovery_completed' ? (
-            <span className="truncate font-mono text-[#9b9286]">{latestEvent.summary}</span>
+            <span className="truncate font-mono text-[#9b9286]">{withCrewNames(latestEvent.summary, workers)}</span>
           ) : null}
         </div>
 

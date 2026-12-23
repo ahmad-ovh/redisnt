@@ -9,6 +9,7 @@ import type {
   RoomBlueprint,
   WorkerSnapshot
 } from '@redisnt/shared';
+import { crewMember } from '@/lib/crew';
 import {
   getBlockTexture,
   getEntityTexture,
@@ -46,8 +47,6 @@ interface HoveredInfo {
   y: number;
 }
 
-const WORKER_ACCENTS = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
-const WORKER_SKINS = ['player_steve', 'player_kai', 'player_ari', 'player_makena'];
 
 function makeNametagSprite(label: string, accent: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
@@ -557,8 +556,9 @@ export function Warehouse3DView({
 
       let vis = workerVisualsRef.current.get(w.id);
       if (!vis) {
-        const skinTex = getEntityTexture(WORKER_SKINS[idx % WORKER_SKINS.length], '#64748b');
-        const tag = makeNametagSprite(w.username, WORKER_ACCENTS[idx % WORKER_ACCENTS.length]);
+        const member = crewMember(idx);
+        const skinTex = getEntityTexture(member.skin, '#64748b');
+        const tag = makeNametagSprite(member.name, member.color);
         const rig = buildOfficialMinecraftPlayer(skinTex, tag);
         rig.root.position.set(w.pos.x, w.pos.y, w.pos.z);
         scene.add(rig.root);
