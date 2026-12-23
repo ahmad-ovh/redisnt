@@ -8,6 +8,7 @@ import { scriptCommands } from './scripts.js';
 import { serverCommands } from './server.js';
 import { setCommands } from './sets.js';
 import { sortedSetCommands } from './sortedSets.js';
+import { sortCommands } from './sort.js';
 import type { DataCommand } from './spec.js';
 import { streamCommands } from './streams.js';
 import { stringCommands } from './strings.js';
@@ -16,6 +17,7 @@ import { stringCommands } from './strings.js';
 export const DATA_COMMANDS: ReadonlyMap<string, DataCommand> = new Map(
   [
     ...keyCommands,
+    ...sortCommands,
     ...stringCommands,
     ...bitCommands,
     ...hyperLogLogCommands,
