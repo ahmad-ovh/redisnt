@@ -14,7 +14,8 @@ const ROOT = path.resolve(__dirname, '..');
 
 const ENGINE_URL = process.env.ENGINE_URL || 'http://127.0.0.1:4000';
 const RESP_TCP_PORT = Number(process.env.RESP_TCP_PORT || 6379);
-const SESSION_ID = `e2e-session-${Date.now()}`;
+const ADMIN_TOKEN = process.env.ADMIN_API_TOKEN || 'e2e-local-admin-token-1234567890';
+let sessionCookie = '';
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -23,10 +24,14 @@ function sleep(ms) {
 async function api(route, init = {}) {
   const headers = {
     'Content-Type': 'application/json',
-    'x-redisnt-session': SESSION_ID,
+    ...(sessionCookie ? { Cookie: sessionCookie } : {}),
     ...(init.headers || {})
   };
   const res = await fetch(`${ENGINE_URL}${route}`, { ...init, headers });
+  const setCookie = res.headers.get('set-cookie');
+  if (setCookie) {
+    sessionCookie = setCookie.split(';')[0];
+  }
   const text = await res.text();
   let json;
   try {
@@ -72,7 +77,9 @@ function spawnEngine(label) {
       ENGINE_HOST: '127.0.0.1',
       ENGINE_PORT: '4000',
       RESP_TCP_ENABLED: 'true',
-      RESP_TCP_PORT: String(RESP_TCP_PORT)
+      RESP_TCP_PORT: String(RESP_TCP_PORT),
+      ADMIN_API_TOKEN: ADMIN_TOKEN,
+      RATE_LIMIT_COMMAND_MAX: '500'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -270,16 +277,26 @@ async function main() {
     // Raw TCP RESP2 test (redis-cli compatibility)
     await testRawTcpResp();
 
-    // Export JSON & RESP test
-    const jsonExpRes = await fetch(`${ENGINE_URL}/api/databases/${encodeURIComponent(dbId)}/export?format=json`);
+    // Export JSON & RESP test (authenticated via signed session cookie)
+    const jsonExpRes = await fetch(`${ENGINE_URL}/api/databases/${encodeURIComponent(dbId)}/export?format=json`, {
+      headers: { Cookie: sessionCookie }
+    });
     assert.equal(jsonExpRes.status, 200);
     const jsonExp = await jsonExpRes.json();
     assert.equal(jsonExp.records.username.value, 'Ahmad');
 
-    const respExpRes = await fetch(`${ENGINE_URL}/api/databases/${encodeURIComponent(dbId)}/export?format=resp`);
+    const respExpRes = await fetch(`${ENGINE_URL}/api/databases/${encodeURIComponent(dbId)}/export?format=resp`, {
+      headers: { Cookie: sessionCookie }
+    });
     assert.equal(respExpRes.status, 200);
     const respExpText = await respExpRes.text();
     assert.ok(respExpText.includes('username'));
+
+    // Security check: unauthenticated export is rejected (401) and /api/health does not expose dbIds
+    const unauthExp = await fetch(`${ENGINE_URL}/api/databases/${encodeURIComponent(dbId)}/export?format=json`);
+    assert.equal(unauthExp.status, 401);
+    const healthJson = await (await fetch(`${ENGINE_URL}/api/health`)).json();
+    assert.equal('databases' in healthJson, false);
 
     // =========================================================================
     // 4. KILL ENGINE #1 COMPLETELY AND PROVE 100% COLD RECONSTRUCTION FROM MC!
@@ -293,6 +310,7 @@ async function main() {
     console.log('\n[e2e] Cold-reconstructing Region #0 directly from Minecraft chests & barrels...');
     const rec = await api('/api/databases/recover', {
       method: 'POST',
+      headers: { 'x-redisnt-admin-token': ADMIN_TOKEN },
       body: JSON.stringify({ regionIndex: 0 })
     });
     const recDbId = rec.dbId;

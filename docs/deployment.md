@@ -46,6 +46,9 @@ npm run build:shared && npm run build:engine
 Production `.env` template:
 
 ```env
+NODE_ENV=production
+TRUST_PROXY=true
+
 MC_HOST=your-private-server.aternos.me
 MC_PORT=12345
 MC_VERSION=1.20.4
@@ -56,12 +59,33 @@ MC_WORKER_IDLE_MS=300000
 
 ENGINE_HOST=127.0.0.1
 ENGINE_PORT=4000
+# Strict origin allowlist — localhost fallbacks and "*" wildcards are rejected in production
 CORS_ORIGIN=https://your-app.vercel.app
 SESSION_COOKIE_SECURE=true
+# Use "none" for cross-site (*.vercel.app -> engine.yourdomain.com), or "lax" if sharing a root domain
+SESSION_COOKIE_SAME_SITE=none
 SESSION_SECRET=<generate-64-char-random-hex>
+
+# Keep region recovery off in public multi-user deployments
+ALLOW_PUBLIC_RECOVERY=false
+ADMIN_API_TOKEN=<optional-random-admin-token>
+
+# Per-IP abuse & worker-pool protection
+RATE_LIMIT_MAX_DBS_PER_IP=1
+RATE_LIMIT_PROVISION_MAX=4
+RATE_LIMIT_PROVISION_WINDOW_MS=600000
+RATE_LIMIT_COMMAND_MAX=60
+RATE_LIMIT_COMMAND_WINDOW_MS=60000
+
 DB_TTL_HOURS=24
 RESP_TCP_ENABLED=false
 ```
+
+### Production Security Guarantees Built In
+* **Signed `HttpOnly` Cookies Only:** Sessions are cryptographically signed with `SESSION_SECRET`; arbitrary client headers are never trusted. Every `/api/databases/:dbId*` route and `/ws` subscription verifies that the caller's signed session owns `dbId`.
+* **Fail-Closed Startup:** With `NODE_ENV=production`, the engine refuses to boot if `SESSION_SECRET` is weak/default or `CORS_ORIGIN` is empty/wildcard, and drops all `localhost` CORS/WebSocket fallbacks.
+* **Sanitized `/api/health`:** Reports only aggregate capacity counts (`activeDatabases`, `maxDatabases`, `atCapacity`) — never individual `dbId`s or internal Minecraft host info.
+* **Abuse & Capacity Protection:** Enforces per-IP active-DB caps (`RATE_LIMIT_MAX_DBS_PER_IP`), sliding-window provision/command rate limits (`429`), and clean `503 AT_CAPACITY` responses when all worker slots are occupied.
 
 Run under `pm2` or `systemd` behind **Caddy** (automatic HTTPS + WebSocket upgrade):
 

@@ -23,13 +23,24 @@ What lands in gitignored `apps/web/public/mc-assets/`:
 
 ---
 
-## Option 2: Swap In Your Own Resource Pack
+## Option 2: Swap In Your Own Resource Pack (Great for Vercel!)
 
-1. Drop square PNG files inside `apps/web/public/textures/custom/`.
-2. List the overridden block keys in `apps/web/public/textures/custom/manifest.json`:
+Because `apps/web/public/mc-assets/` is gitignored (no redistributed Mojang binaries), public Vercel deploys automatically render Redisn't's **built-in original procedural pixel-art blocks, timber-and-iron chests, voxel-engineer workers, and item icons** with zero 404s.
+
+If you want a custom or open-source **CC0 / MIT** pixel pack on your public Vercel deployment:
+
+1. Drop square PNG files inside `apps/web/public/textures/custom/` (and optional `entity/` or `items/` subfolders).
+2. List the overridden asset keys in `apps/web/public/textures/custom/manifest.json`:
    ```json
    {
-     "overrides": ["polished_deepslate", "quartz_block_side", "barrel_side"]
+     "overrides": [
+       "polished_deepslate",
+       "quartz_block_side",
+       "barrel_side",
+       "entity/chest_normal",
+       "entity/player_steve",
+       "items/paper"
+     ]
    }
    ```
-3. Refresh the web app — custom overrides take priority with zero 404 network noise.
+3. Commit your CC0/original textures and deploy to Vercel — custom overrides take priority automatically with zero 404 network noise.
