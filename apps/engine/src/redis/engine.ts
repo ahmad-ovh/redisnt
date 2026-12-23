@@ -20,6 +20,7 @@ import { DEFAULT_CONFIG } from './config.js';
 import type { Directory } from './directory.js';
 import { RedisError, wrongArity } from './errors.js';
 import type { Keyspace } from './keyspace.js';
+import { memoryUsage } from './processStats.js';
 import { PubSub } from './pubsub.js';
 import { ScriptCache, ScriptRunner } from './scripting.js';
 import type { ServerState } from './serverState.js';
@@ -39,6 +40,8 @@ const ALLOWED_WHILE_SUBSCRIBED = new Set([
 
 /** Commands MULTI does not queue. */
 const NEVER_QUEUED = new Set(['EXEC', 'DISCARD', 'MULTI', 'WATCH', 'QUIT', 'RESET']);
+
+const OUT_OF_MEMORY = "OOM command not allowed when used memory > 'maxmemory'.";
 
 const NO_TRANSACTION_STATE = { canBlock: false } as const;
 
@@ -71,6 +74,12 @@ export class RedisEngine implements ServerState {
 
   get blockedClients(): number {
     return this.blocked.size;
+  }
+
+  /** Nothing is ever evicted, whatever the policy: chests are the limit that counts. */
+  private get outOfMemory(): boolean {
+    const limit = Number(this.config.get('maxmemory'));
+    return limit > 0 && memoryUsage().heapUsed > limit;
   }
 
   /** Returns null when the client must not get a reply (`CLIENT REPLY OFF`, or it is gone). */
@@ -118,6 +127,8 @@ export class RedisEngine implements ServerState {
         `ERR Can't execute '${name.toLowerCase()}': only (P|S)SUBSCRIBE / (P|S)UNSUBSCRIBE / PING / QUIT / RESET are allowed in this context`
       );
     }
+
+    if (data?.flags.includes('denyoom') && this.outOfMemory) return refuse(new RedisError(OUT_OF_MEMORY));
 
     if (session.queue && !NEVER_QUEUED.has(name)) {
       if (command.flags.includes('no_multi')) return refuse(new RedisError('ERR Command not allowed inside a transaction'));
@@ -201,6 +212,7 @@ export class RedisEngine implements ServerState {
     env: { canBlock: boolean; inScript?: boolean; random?: () => number; wokenBy?: readonly string[] } = NO_TRANSACTION_STATE
   ): RespValue {
     try {
+      if (env.inScript && command.flags.includes('denyoom') && this.outOfMemory) throw new RedisError(OUT_OF_MEMORY);
       return command.run(
         new CommandContext(argv, ks, session, this, {
           random: Math.random,
@@ -263,6 +275,9 @@ export class RedisEngine implements ServerState {
       const name = argv[0].toUpperCase();
       return { argv, data: DATA_COMMANDS.get(name), connection: CONNECTION_COMMANDS.get(name) };
     });
+    if (steps.some(({ data }) => data?.flags.includes('denyoom')) && this.outOfMemory) {
+      throw new RedisError(`EXECABORT Transaction discarded because of: ${OUT_OF_MEMORY}`);
+    }
     const locks = this.locksFor(steps.flatMap(({ argv, data }) => (data ? [[data, argv] as [DataCommand, string[]]] : [])));
     for (const key of watched.keys()) if (!locks.has(`key:${key}`)) locks.set(`key:${key}`, 'shared');
 

@@ -1,4 +1,5 @@
 import { respVerbatim, type RespValue } from '../../resp/codec.js';
+import { cpuUsage, memoryUsage, platform, processId } from '../processStats.js';
 import { REDIS_VERSION } from './connection.js';
 import type { CommandContext } from './spec.js';
 
@@ -21,10 +22,10 @@ function serverSection({ server, now }: CommandContext): Fields {
     redis_git_dirty: 0,
     redis_build_id: 'redisnt',
     redis_mode: 'standalone',
-    os: `${process.platform} ${process.arch}`,
+    os: platform,
     arch_bits: 64,
     multiplexing_api: 'node',
-    process_id: process.pid,
+    process_id: processId,
     run_id: server.runId,
     tcp_port: server.config.get('port') ?? 6379,
     server_time_usec: now * 1000,
@@ -36,7 +37,7 @@ function serverSection({ server, now }: CommandContext): Fields {
 }
 
 function memorySection({ server }: CommandContext): Fields {
-  const { heapUsed, rss } = process.memoryUsage();
+  const { heapUsed, rss } = memoryUsage();
   const limit = Number(server.config.get('maxmemory'));
   return {
     used_memory: heapUsed,
@@ -46,13 +47,13 @@ function memorySection({ server }: CommandContext): Fields {
     maxmemory: limit,
     maxmemory_human: humanBytes(limit),
     maxmemory_policy: server.config.get('maxmemory-policy') ?? 'noeviction',
-    mem_fragmentation_ratio: (rss / heapUsed).toFixed(2),
+    mem_fragmentation_ratio: (rss / (heapUsed || 1)).toFixed(2),
     mem_allocator: 'minecraft'
   };
 }
 
 function cpuSection(): Fields {
-  const { system, user } = process.cpuUsage();
+  const { system, user } = cpuUsage();
   return { used_cpu_sys: (system / 1e6).toFixed(6), used_cpu_user: (user / 1e6).toFixed(6) };
 }
 
