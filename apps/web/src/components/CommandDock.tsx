@@ -11,7 +11,6 @@ import {
   Terminal,
   X
 } from '@phosphor-icons/react';
-import { DEMO_MODE } from '@/lib/demo';
 
 export type ExperienceMode = 'simple' | 'cli';
 
@@ -183,14 +182,10 @@ export function CommandDock({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-xs font-semibold text-[#faf7f2]">
-                  {DEMO_MODE
-                    ? 'This demo is simulated. The real one lives inside Minecraft.'
-                    : 'Yes — this is an actual database living inside Minecraft.'}
+                  Yes, Minecraft is the actual database.
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#b8afa4]">
-                  {DEMO_MODE
-                    ? 'Your browser runs the same Redis engine over a simulated world, timed from the real server. When you run it yourself:'
-                    : 'No fake animations and no hidden SQL or Redis server behind the scenes. Every time you save or read data:'}
+                  There is no hidden SQL or Redis server behind the scenes. Every time you save or read data:
                 </p>
               </div>
               <button
@@ -205,13 +200,13 @@ export function CommandDock({
 
             <div className="mt-3 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-3">
               <div className="rounded-lg border border-white/[0.07] bg-black/25 p-2.5">
-                <div className="font-semibold text-[#f5f0e8]">Real Minecraft Server</div>
+                <div className="font-semibold text-[#f5f0e8]">Chests Are the Disk</div>
                 <p className="mt-0.5 leading-snug text-[#9b9286]">
-                  PaperMC 1.20.4 with zero plugins. Your records are actual items inside chests &amp; barrels.
+                  Built on PaperMC 1.20.4 with zero plugins. Your records are actual items inside chests &amp; barrels.
                 </p>
               </div>
               <div className="rounded-lg border border-white/[0.07] bg-black/25 p-2.5">
-                <div className="font-semibold text-[#f5f0e8]">Real Bot Workers</div>
+                <div className="font-semibold text-[#f5f0e8]">Bots Do the Work</div>
                 <p className="mt-0.5 leading-snug text-[#9b9286]">
                   Steve, Kai &amp; Ari physically walk over, open lids, and place Paper, Gold Nuggets &amp; Name Tags.
                 </p>
@@ -235,12 +230,8 @@ export function CommandDock({
           <div className="hud-glass mb-2 overflow-hidden rounded-xl p-1.5">
             <div className="px-2.5 py-1 text-[11px] font-medium text-[#9b9286]">
               {mode === 'simple'
-                ? DEMO_MODE
-                  ? 'Try a database action'
-                  : 'Trigger real Minecraft database actions'
-                : DEMO_MODE
-                  ? 'Run a Redis command'
-                  : 'Run a real physical Redis command'}
+                ? 'Try a database action'
+                : 'Run a Redis command'}
             </div>
             <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
               {(mode === 'simple' ? SIMPLE_ACTIONS : CLI_EXAMPLES).map((item) => (

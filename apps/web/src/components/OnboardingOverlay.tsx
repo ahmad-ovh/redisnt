@@ -10,7 +10,6 @@ import {
   TerminalWindow,
   X
 } from '@phosphor-icons/react';
-import { DEMO_MODE } from '@/lib/demo';
 import type { ExperienceMode } from './CommandDock';
 
 interface OnboardingOverlayProps {
@@ -40,9 +39,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       image: '/images/onboarding/storage-chests.jpg',
       imageAlt: '3D render of an open Minecraft chest and barrel holding paper, gold nuggets, emeralds, and name tags',
       flow: ['You save data', 'Turned into MC item', 'Placed in Chest / Barrel'],
-      footnote: DEMO_MODE
-        ? 'In this demo the Minecraft server is simulated in your browser. The real version runs on an actual one.'
-        : 'Zero Minecraft plugins. Zero hidden SQL or Redis server behind the curtain.'
+      footnote: 'Zero Minecraft plugins. Zero hidden SQL or Redis server behind the curtain.'
     },
     {
       eyebrow: '02 · LIVE AUTONOMOUS WORKERS',
@@ -51,9 +48,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       image: '/images/onboarding/workers-warehouse.jpg',
       imageAlt: '3D render of three Minecraft workers walking toward separate chests inside an open-wall warehouse',
       flow: ['Click Save / Demo', '3 Bots fan out', 'Real lids open & save'],
-      footnote: DEMO_MODE
-        ? 'You are watching a simulation, timed from recordings of the bots on a real Minecraft server.'
-        : 'Every footstep, chest creak, and lid opening you see is happening live on a real Minecraft server.'
+      footnote: 'Every footstep, chest creak, and lid opening is a bot doing the actual work, never a canned animation.'
     },
     {
       eyebrow: '03 · UNKILLABLE (BY MINECRAFT RULES)',
@@ -73,9 +68,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       image: '/images/onboarding/storage-chests.jpg',
       imageAlt: '3D render of an open Minecraft chest and barrel holding Redis items',
       flow: ['RESP2 Command', 'FNV-1a Hash Bucket', 'Vanilla 1.20.4 NBT'],
-      footnote: DEMO_MODE
-        ? 'This demo runs the real engine over a simulated world. Self-host it to use standard redis-cli on port 6379.'
-        : 'Works over WebSocket here — or point standard redis-cli directly at local port 6379.'
+      footnote: 'Run it yourself and standard redis-cli connects straight to it on port 6379.'
     },
     {
       eyebrow: '02 · CONCURRENCY & PHYSICAL LOCKING',
