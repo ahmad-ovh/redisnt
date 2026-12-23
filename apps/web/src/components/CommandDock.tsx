@@ -488,7 +488,7 @@ export function CommandDock({
                 type="button"
                 disabled={running}
                 onClick={() => playShowcase(GRAND_TOUR)}
-                className="shrink-0 rounded-lg bg-white/12 px-2.5 py-1 text-[11px] font-medium text-[#faf7f2] transition hover:bg-white/20 disabled:opacity-40"
+                className="shrink-0 rounded-lg bg-white/[0.12] px-2.5 py-1 text-[11px] font-medium text-[#faf7f2] transition hover:bg-white/20 disabled:opacity-40"
               >
                 Take the full tour
               </button>

@@ -593,7 +593,7 @@ export function PlaygroundApp() {
                 type="button"
                 onClick={handleRecoverRegion0}
                 disabled={provisioning || Boolean(capacity?.atCapacity)}
-                className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-sm font-medium text-[#e7e0d6] backdrop-blur-md transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+                className="rounded-xl border border-white/[0.12] bg-black/50 px-5 py-3 text-sm font-medium text-[#e7e0d6] backdrop-blur-md transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Recover Region #0
               </button>
@@ -682,7 +682,7 @@ export function PlaygroundApp() {
             }}
             className={`rounded-lg px-2.5 py-1 font-medium transition ${
               cameraMode === 'point_x'
-                ? 'bg-white/14 text-[#faf7f2]'
+                ? 'bg-white/[0.14] text-[#faf7f2]'
                 : 'text-[#8f867b] hover:text-[#e7e0d6]'
             }`}
           >
@@ -696,7 +696,7 @@ export function PlaygroundApp() {
             }}
             className={`rounded-lg px-2.5 py-1 font-medium transition ${
               cameraMode === 'top_down'
-                ? 'bg-white/14 text-[#faf7f2]'
+                ? 'bg-white/[0.14] text-[#faf7f2]'
                 : 'text-[#8f867b] hover:text-[#e7e0d6]'
             }`}
           >

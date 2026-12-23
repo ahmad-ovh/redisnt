@@ -143,7 +143,7 @@ export function OnboardingOverlay({
       aria-label="Database onboarding"
       className="pointer-events-none fixed inset-0 z-40 flex items-end justify-center p-4 pb-6 sm:items-center sm:p-6"
     >
-      <div className="hud-glass pointer-events-auto w-full max-w-xl overflow-hidden rounded-2xl border border-white/15 bg-[#12100e]/88 shadow-2xl">
+      <div className="hud-glass pointer-events-auto w-full max-w-xl overflow-hidden rounded-2xl border border-white/15 bg-[#12100e]/[0.88] shadow-2xl">
         {/* Live Build Status Ribbon */}
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-black/30 px-5 py-3">
           <div className="flex items-center gap-2.5 font-mono text-xs">
@@ -242,7 +242,7 @@ export function OnboardingOverlay({
                 <video src={`${slides[slideIdx + 1].clip}.mp4`} preload="auto" muted className="hidden" aria-hidden="true" />
               )}
               {/* Clean crisp vector flow diagram ribbon pinned along bottom of visual */}
-              <div className="absolute inset-x-3 bottom-3 flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-[#0e0d0c]/88 px-3 py-2 font-mono text-[11px] text-[#f5f0e8] backdrop-blur-md">
+              <div className="absolute inset-x-3 bottom-3 flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#0e0d0c]/[0.88] px-3 py-2 font-mono text-[11px] text-[#f5f0e8] backdrop-blur-md">
                 <span className="truncate">{activeSlide.flow[0]}</span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0 text-red-400" weight="bold" />
                 <span className="truncate text-amber-300">{activeSlide.flow[1]}</span>
@@ -299,7 +299,7 @@ export function OnboardingOverlay({
                   <button
                     type="button"
                     onClick={() => setSlideIdx((i) => i + 1)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/14 px-4 py-2 text-xs font-semibold text-[#faf7f2] transition hover:bg-white/22"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.14] px-4 py-2 text-xs font-semibold text-[#faf7f2] transition hover:bg-white/[0.22]"
                   >
                     <span>Next</span>
                     <ArrowRight className="h-3.5 w-3.5" weight="bold" />

@@ -88,7 +88,7 @@ export function InspectorDrawer({
               onClick={() => onTabChange(item.id)}
               className={`rounded-md px-2.5 py-1 font-medium transition ${
                 tab === item.id
-                  ? 'bg-white/12 text-[#f5f0e8]'
+                  ? 'bg-white/[0.12] text-[#f5f0e8]'
                   : 'text-[#8f867b] hover:text-[#d6cec3]'
               }`}
             >
