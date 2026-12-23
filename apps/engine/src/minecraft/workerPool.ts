@@ -1336,93 +1336,61 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         // Close container so Creative setInventorySlot packets are accepted by vanilla/PaperMC
         c1.close();
         await sleep(120);
-
-        // Phase 2: Materialize every PUT item into player inventory slots 9..35 (which map to 27..53 inside chest!)
-        const stagedPuts: Array<{ targetSlot: number; playerInvSlot: number; windowSlot: number; itemName: string }> = [];
-        const clearPlayerSlots: number[] = [];
-
-        // Ensure clean player inventory staging area (9..35)
-        for (let i = 0; i < Math.min(27, mutations.length + 4); i++) {
-          const invSlot = 9 + i;
-          if (bot.inventory.slots[invSlot]) {
-            await bot.creative.setInventorySlot(invSlot, null);
-          }
+        // Leftovers of a visit that was cut short would get in the way.
+        for (let invSlot = 9; invSlot < 45; invSlot++) {
+          if (bot.inventory.slots[invSlot]) await bot.creative.setInventorySlot(invSlot, null);
         }
 
-        let nextStageIdx = 0;
+        // Phase 2: materialize the new items in the bot's own inventory. Window slots 27..62 are the
+        // bot's 36 slots while a chest is open; in its own inventory those are 9..44.
+        const staged = new Map<SlotMutation, number>();
+        const usedPlayerSlots: number[] = [];
         for (const m of mutations) {
-          if (m.op === 'put') {
-            const itemDef = this.mcData.itemsByName[m.item.itemName];
-            if (!itemDef) {
-              throw new Error(`Unknown Minecraft item '${m.item.itemName}' in ${this.config.mcVersion}`);
-            }
-            const mcItem = new this.ItemCtor(itemDef.id, m.item.count, 0, m.item.nbtData);
-            const playerInvSlot = 9 + nextStageIdx;
-            const windowSlot = 27 + nextStageIdx;
-            nextStageIdx++;
-
-            worker.heldItem = m.item.itemName;
-            await bot.creative.setInventorySlot(playerInvSlot, mcItem);
-            stagedPuts.push({
-              targetSlot: m.slot,
-              playerInvSlot,
-              windowSlot,
-              itemName: m.item.itemName
-            });
-            clearPlayerSlots.push(playerInvSlot);
+          if (m.op !== 'put') continue;
+          const itemDef = this.mcData.itemsByName[m.item.itemName];
+          if (!itemDef) {
+            throw new Error(`Unknown Minecraft item '${m.item.itemName}' in ${this.config.mcVersion}`);
           }
+          const offset = staged.size;
+          worker.heldItem = m.item.itemName;
+          await bot.creative.setInventorySlot(9 + offset, new this.ItemCtor(itemDef.id, m.item.count, 0, m.item.nbtData));
+          staged.set(m, 27 + offset);
+          usedPlayerSlots.push(9 + offset);
         }
 
-        // Reserve trash slots in player hotbar/inventory (for withdrawn/swapped items)
-        let nextTrashIdx = nextStageIdx;
-
-        // Phase 3: Re-open container & perform real vanilla WindowClick slot transfers!
+        // Phase 3: reopen the container and move items with vanilla window clicks, in the order given.
+        // Clicking a full slot with an item on the cursor swaps the two in one server tick, so a
+        // slot never holds anything but its old or its new item.
         const c2 = await this.openContainerReliable(worker, spec.pos, spec.blockKind);
         await sleep(60);
-
-        // Apply CLEAR operations first
+        let nextTrash = staged.size;
         for (const m of mutations) {
+          const report = (summary: string, itemKind?: string) =>
+            ctx.onEvent?.({
+              dbId: ctx.dbId,
+              traceId: ctx.traceId,
+              stage: 'item_transferred',
+              workerId: worker.id,
+              containerId,
+              slot: m.slot,
+              itemKind,
+              summary
+            });
           if (m.op === 'clear') {
-            if (c2.slots[m.slot]) {
-              const trashInvSlot = 9 + nextTrashIdx;
-              const trashWindowSlot = 27 + nextTrashIdx;
-              nextTrashIdx = (nextTrashIdx + 1) % 27;
-              clearPlayerSlots.push(trashInvSlot);
-
-              await bot.clickWindow(m.slot, 0, 0); // pick up from chest
-              await bot.clickWindow(trashWindowSlot, 0, 0); // place in player trash slot
-              ctx.onEvent?.({
-                dbId: ctx.dbId,
-                traceId: ctx.traceId,
-                stage: 'item_transferred',
-                workerId: worker.id,
-                containerId,
-                slot: m.slot,
-                summary: `${worker.username} withdrew item from ${spec.label} slot #${m.slot}`
-              });
-            }
+            if (!c2.slots[m.slot]) continue;
+            await bot.clickWindow(m.slot, 0, 0);
+            await bot.clickWindow(27 + nextTrash, 0, 0);
+            usedPlayerSlots.push(9 + nextTrash);
+            nextTrash++;
+            report(`${worker.username} withdrew item from ${spec.label} slot #${m.slot}`);
+            continue;
           }
-        }
-
-        // Apply PUT operations (supports both empty slot deposit & atomic in-place swap!)
-        for (const put of stagedPuts) {
-          const hadPrevious = Boolean(c2.slots[put.targetSlot]);
-          await bot.clickWindow(put.windowSlot, 0, 0); // pick up staged item from player inventory
-          await bot.clickWindow(put.targetSlot, 0, 0); // place into exact chest slot (or swap old onto cursor)
-          if (hadPrevious || c2.selectedItem) {
-            // Put swapped previous item back into the now-empty player staging slot
-            await bot.clickWindow(put.windowSlot, 0, 0);
-          }
-          ctx.onEvent?.({
-            dbId: ctx.dbId,
-            traceId: ctx.traceId,
-            stage: 'item_transferred',
-            workerId: worker.id,
-            containerId,
-            slot: put.targetSlot,
-            itemKind: put.itemName,
-            summary: `${worker.username} placed ${put.itemName} into ${spec.label} slot #${put.targetSlot}`
-          });
+          const from = staged.get(m)!;
+          const swaps = Boolean(c2.slots[m.slot]);
+          await bot.clickWindow(from, 0, 0);
+          await bot.clickWindow(m.slot, 0, 0);
+          if (swaps || c2.selectedItem) await bot.clickWindow(from, 0, 0);
+          report(`${worker.username} placed ${m.item.itemName} into ${spec.label} slot #${m.slot}`, m.item.itemName);
         }
 
         await sleep(60);
@@ -1431,8 +1399,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         await sleep(40);
 
         // Clean up player staging/trash slots so worker inventory stays empty
-        const uniqueClear = Array.from(new Set(clearPlayerSlots));
-        for (const invSlot of uniqueClear) {
+        for (const invSlot of usedPlayerSlots) {
           if (bot.inventory.slots[invSlot]) {
             try {
               await bot.creative.setInventorySlot(invSlot, null);

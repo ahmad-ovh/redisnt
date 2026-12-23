@@ -1,6 +1,6 @@
 import type { ItemVisualKind, RedisDataType } from '@redisnt/shared';
-import { BUCKET_COUNT } from '@redisnt/shared';
 import nbt from 'prismarine-nbt';
+import { toBytes, toText } from '../redis/bytes.js';
 
 /**
  * Threshold above which a Redis string value spills over into a Book & Quill
@@ -11,18 +11,35 @@ const LORE_CHUNK_SIZE = 200;
 const BOOK_PAGE_SIZE = 230;
 const PAYLOAD_PREFIX = 'R1:';
 
+/** What one Minecraft item holds. All strings are byte strings (see `redis/bytes.ts`). */
 export interface StoredRecordEnvelope {
-  v: 1;
-  kind: 'string' | 'overflow_ptr' | 'overflow_book' | 'list_elem' | 'hash_field' | 'set_member' | 'meta';
+  /** 1 stored text. 2 stores bytes, so binary values survive. Both are readable. */
+  v: 1 | 2;
+  kind:
+    | 'string'
+    | 'overflow_ptr'
+    | 'overflow_book'
+    | 'list_elem'
+    | 'hash_field'
+    | 'set_member'
+    | 'zset_member'
+    | 'stream_item'
+    /** Up to 64 elements of one key in a single stack, for keys too big for one item each. */
+    | 'bundle'
+    | 'journal'
+    | 'meta';
   key: string;
-  type: RedisDataType | 'meta';
+  type: RedisDataType | 'meta' | 'journal';
   value?: string;
   field?: string;
   seq?: number;
+  elements?: Array<[id: string, data: string]>;
   exp?: number | null;
   rev: number;
   ptrContainerId?: string;
   ptrSlot?: number;
+  /** A journal entry too big for one book is split: this is part `part[0]` of `part[1]`. */
+  part?: [index: number, total: number];
   meta?: {
     dbId: string;
     regionIndex: number;
@@ -52,29 +69,14 @@ export function fnv1a32(input: string): number {
   return hash >>> 0;
 }
 
-export function getBucketContainerId(key: string): string {
-  return `bucket-${fnv1a32(key) % BUCKET_COUNT}`;
-}
-
-export function getListContainerId(key: string): string {
-  return `list-${fnv1a32(key) % 2}`;
-}
-
-export function getHashContainerId(key: string): string {
-  return `hash-${fnv1a32(key) % 2}`;
-}
-
-export function getSetContainerId(key: string): string {
-  return `set-${fnv1a32(key) % 2}`;
-}
-
 export function isStrictIntegerString(val: string): boolean {
   if (!/^-?\d+$/.test(val)) return false;
   const n = Number(val);
   return Number.isSafeInteger(n);
 }
 
-function truncate(text: string, max: number): string {
+function truncate(bytes: string, max: number): string {
+  const text = toText(bytes);
   if (text.length <= max) return text;
   return text.slice(0, max - 1) + '…';
 }
@@ -85,6 +87,19 @@ function chunkString(text: string, size: number): string[] {
     out.push(text.slice(i, i + size));
   }
   return out;
+}
+
+const BUNDLE_ITEM: Partial<Record<StoredRecordEnvelope['type'], ItemVisualKind>> = {
+  list: 'emerald',
+  hash: 'name_tag',
+  set: 'amethyst_shard',
+  zset: 'experience_bottle',
+  stream: 'echo_shard'
+};
+
+function describeStreamItem(id: string): string {
+  if (id === 'meta') return '(info)';
+  return id.startsWith('g:') ? `group ${truncate(id.slice(2), 16)}` : id.slice(2);
 }
 
 /**
@@ -124,7 +139,7 @@ export function selectVisualItem(env: StoredRecordEnvelope): {
         displayName: `Book: ${truncate(env.key, 32)}`,
         humanLines: [
           `Type: STRING (Large Book)`,
-          `Bytes: ${Buffer.byteLength(env.value ?? '', 'utf8')}`
+          `Bytes: ${(env.value ?? '').length}`
         ]
       };
     case 'list_elem':
@@ -156,6 +171,42 @@ export function selectVisualItem(env: StoredRecordEnvelope): {
           `Type: SET member | Key: ${truncate(env.key, 28)}`,
           `Member: ${truncate(env.value ?? '', 36)}`
         ]
+      };
+    case 'zset_member':
+      return {
+        itemName: 'experience_bottle',
+        count: 1,
+        displayName: `${truncate(env.value ?? '', 24)}: ${truncate(env.field ?? '', 16)}`,
+        humanLines: [
+          `Type: SORTED SET member | Key: ${truncate(env.key, 28)}`,
+          `Score: ${truncate(env.field ?? '', 24)}`
+        ]
+      };
+    case 'stream_item':
+      return {
+        itemName: 'echo_shard',
+        count: 1,
+        displayName: `${truncate(env.key, 24)} ${describeStreamItem(env.field ?? '')}`,
+        humanLines: [`Type: STREAM | Key: ${truncate(env.key, 28)}`, `Data: ${truncate(env.value ?? '', 36)}`]
+      };
+    case 'bundle': {
+      const elements = env.elements ?? [];
+      return {
+        itemName: BUNDLE_ITEM[env.type] ?? 'paper',
+        count: Math.max(1, Math.min(64, elements.length)),
+        displayName: `${truncate(env.key, 26)} x${elements.length}`,
+        humanLines: [
+          `Type: ${env.type.toUpperCase()} | Key: ${truncate(env.key, 28)}`,
+          `Holds: ${elements.length} elements in one stack`
+        ]
+      };
+    }
+    case 'journal':
+      return {
+        itemName: 'writable_book',
+        count: 1,
+        displayName: `Journal #${env.rev}`,
+        humanLines: ['Unfinished commit. Replayed after a crash.', `Page ${(env.part?.[0] ?? 0) + 1}/${env.part?.[1] ?? 1}`]
       };
     case 'string':
     default: {
@@ -193,8 +244,8 @@ export function selectVisualItem(env: StoredRecordEnvelope): {
 export function encodeRecordToItem(env: StoredRecordEnvelope): EncodedMinecraftItem {
   const visual = selectVisualItem(env);
 
-  if (env.kind === 'overflow_book') {
-    // Store full payload across book pages (up to 100 pages * 230 chars ~ 23 KB base64)
+  if (env.kind === 'overflow_book' || env.kind === 'journal') {
+    // Books carry the payload in their pages, so the tooltip stays short.
     const rawJson = JSON.stringify(env);
     const b64 = Buffer.from(rawJson, 'utf8').toString('base64');
     const pages = chunkString(b64, BOOK_PAGE_SIZE);
@@ -275,6 +326,21 @@ export function encodeRecordToItem(env: StoredRecordEnvelope): EncodedMinecraftI
   };
 }
 
+const isEnvelope = (env: StoredRecordEnvelope | null): env is StoredRecordEnvelope => env?.v === 1 || env?.v === 2;
+
+/** Records written before strings were bytes hold real text; turn that into its UTF-8 bytes. */
+function upgradeEnvelope(env: StoredRecordEnvelope): StoredRecordEnvelope {
+  if (env.v === 2) return env;
+  const { value, field } = env;
+  return {
+    ...env,
+    v: 2,
+    key: toBytes(env.key),
+    ...(value === undefined ? {} : { value: toBytes(value) }),
+    ...(field === undefined ? {} : { field: toBytes(field) })
+  };
+}
+
 function unwrapJsonText(raw: string): string {
   try {
     const parsed = JSON.parse(raw);
@@ -317,8 +383,8 @@ export function decodeRecordFromNbt(
     try {
       const jsonStr = Buffer.from(b64, 'base64').toString('utf8');
       const env = JSON.parse(jsonStr) as StoredRecordEnvelope;
-      if (env && env.v === 1) {
-        return { envelope: env, displayName, lore };
+      if (isEnvelope(env)) {
+        return { envelope: upgradeEnvelope(env), displayName, lore };
       }
     } catch {
       return { envelope: null, displayName, lore };
@@ -337,8 +403,8 @@ export function decodeRecordFromNbt(
   try {
     const jsonStr = Buffer.from(chunks.join(''), 'base64').toString('utf8');
     const env = JSON.parse(jsonStr) as StoredRecordEnvelope;
-    if (env && env.v === 1) {
-      return { envelope: env, displayName, lore };
+    if (isEnvelope(env)) {
+      return { envelope: upgradeEnvelope(env), displayName, lore };
     }
   } catch {
     return { envelope: null, displayName, lore };

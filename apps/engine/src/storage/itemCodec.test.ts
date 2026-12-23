@@ -8,7 +8,7 @@ import {
 
 test('encodes and decodes normal string as Paper', () => {
   const env: StoredRecordEnvelope = {
-    v: 1,
+    v: 2,
     kind: 'string',
     key: 'username',
     type: 'string',
@@ -26,7 +26,7 @@ test('encodes and decodes normal string as Paper', () => {
 
 test('encodes integer string as Gold Nugget with matching stack count', () => {
   const env: StoredRecordEnvelope = {
-    v: 1,
+    v: 2,
     kind: 'string',
     key: 'visits',
     type: 'string',
@@ -45,7 +45,7 @@ test('encodes integer string as Gold Nugget with matching stack count', () => {
 test('encodes large overflow string as Book & Quill (writable_book)', () => {
   const bigValue = 'Redisnt-Minecraft-Storage-'.repeat(250);
   const env: StoredRecordEnvelope = {
-    v: 1,
+    v: 2,
     kind: 'overflow_book',
     key: 'large_doc',
     type: 'string',

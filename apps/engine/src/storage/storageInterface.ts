@@ -5,6 +5,7 @@ import type {
   SlotItemSnapshot,
   WorkerSnapshot
 } from '@redisnt/shared';
+import { toText } from '../redis/bytes.js';
 import type { EncodedMinecraftItem, StoredRecordEnvelope } from './itemCodec.js';
 
 export interface DecodedSlot {
@@ -65,6 +66,10 @@ export interface PhysicalStorageDriver {
     ctx: PhysicalOpContext
   ): Promise<ContainerReadResult>;
 
+  /**
+   * One visit that reads a chest, decides, and writes. Mutations are carried out one by one in
+   * the order given, and each is atomic: a crash leaves a slot either untouched or fully written.
+   */
   mutateContainer<T>(
     containerId: string,
     ctx: PhysicalOpContext,
@@ -98,15 +103,12 @@ export function decodedSlotsToSnapshot(
     count: d.count,
     displayName: d.displayName,
     lore: d.lore,
-    redisKey: d.envelope?.key,
+    redisKey: d.envelope ? toText(d.envelope.key) : undefined,
     redisType:
       d.envelope?.kind === 'overflow_ptr'
         ? 'pointer'
         : d.envelope?.type,
-    previewValue:
-      d.envelope?.kind === 'hash_field'
-        ? `${d.envelope.field}=${d.envelope.value ?? ''}`
-        : d.envelope?.value,
+    previewValue: d.envelope ? describeRecord(d.envelope) : undefined,
     expiresAt: d.envelope?.exp ?? null
   }));
 
@@ -122,4 +124,19 @@ export function decodedSlotsToSnapshot(
     usedSlots: slots.length,
     slots
   };
+}
+
+function describeRecord(env: StoredRecordEnvelope): string | undefined {
+  switch (env.kind) {
+    case 'hash_field':
+      return toText(`${env.field}=${env.value ?? ''}`);
+    case 'zset_member':
+      return toText(`${env.value}=${env.field}`);
+    case 'bundle':
+      return `${env.elements?.length ?? 0} elements`;
+    case 'journal':
+      return undefined;
+    default:
+      return env.value === undefined ? undefined : toText(env.value);
+  }
 }

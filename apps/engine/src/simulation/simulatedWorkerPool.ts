@@ -743,11 +743,12 @@ export class SimulatedWorkerPool implements PhysicalStorageDriver {
 
       const chest = this.chestFor(ctx.dbId, containerId);
       for (const m of mutations) {
-        if (m.op !== 'clear' || !chest.delete(m.slot)) continue;
-        emit('item_transferred', `${w.username} withdrew item from ${label} slot #${m.slot}`, { slot: m.slot });
-        await clock.wait(8);
-      }
-      for (const m of puts) {
+        if (m.op === 'clear') {
+          if (!chest.delete(m.slot)) continue;
+          emit('item_transferred', `${w.username} withdrew item from ${label} slot #${m.slot}`, { slot: m.slot });
+          await clock.wait(8);
+          continue;
+        }
         chest.set(m.slot, m.item);
         emit('item_transferred', `${w.username} placed ${m.item.itemName} into ${label} slot #${m.slot}`, {
           slot: m.slot,
