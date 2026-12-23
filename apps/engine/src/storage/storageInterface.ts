@@ -50,6 +50,9 @@ export interface ContainerMutateResult<T> {
 }
 
 export interface PhysicalStorageDriver {
+  /** Shown by `INFO`; defaults to the real PaperMC backend. */
+  readonly backendLabel?: string;
+
   ensureDatabaseBuilt(
     dbId: string,
     blueprint: RoomBlueprint,

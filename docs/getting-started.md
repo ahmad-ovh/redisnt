@@ -13,7 +13,7 @@ Spin up the complete Redisn't stack (PaperMC 1.20.4 + Node.js Engine + 3D Web Pl
 ## 1. Clone, Configure & Build (Windows PowerShell)
 
 ```powershell
-git clone https://github.com/YOUR_USERNAME/redisnt.git
+git clone https://github.com/ahmad-ovh/redisnt.git
 cd redisnt
 Copy-Item .env.example .env
 npm install

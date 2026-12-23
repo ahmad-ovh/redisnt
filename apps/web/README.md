@@ -14,6 +14,7 @@ The Vercel-ready Next.js (App Router) + Tailwind CSS + Three.js spatial 3D playg
 ## Environment Variables
 
 ```env
+NEXT_PUBLIC_DEMO_MODE=false   # true = simulate the engine and Minecraft in the browser
 NEXT_PUBLIC_ENGINE_HTTP_URL=http://127.0.0.1:4000
 NEXT_PUBLIC_ENGINE_WS_URL=ws://127.0.0.1:4000/ws
 ```

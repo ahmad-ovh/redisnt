@@ -33,3 +33,7 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Promo video generator (renders, frames & extracted Mojang assets stay local)
+video/out/
+video/.cache/

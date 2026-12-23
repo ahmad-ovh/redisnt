@@ -32,14 +32,15 @@ import {
   ApiError,
   deleteDatabase,
   downloadExport,
-  ENGINE_WS_URL,
   executeCommand,
   fetchSession,
   inspectContainerPhysical,
+  openEngineSocket,
   provisionDatabase,
   recoverRegion,
   triggerReconstruct
 } from '@/lib/api';
+import { DEMO_MODE, REPO_URL, type EngineSocket } from '@/lib/demo';
 import { Warehouse3DView, type CameraMode } from './Warehouse3DView';
 import { ChestInventoryDialog } from './ChestInventoryDialog';
 import { CommandDock, type ExperienceMode } from './CommandDock';
@@ -102,7 +103,7 @@ export function PlaygroundApp() {
   const [countdown, setCountdown] = useState('--');
   const [wsConnected, setWsConnected] = useState(false);
 
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef = useRef<EngineSocket | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   // Ambient architectural preview blueprint for landing screen (before DB exists)
@@ -137,7 +138,7 @@ export function PlaygroundApp() {
       wsRef.current = null;
     }
 
-    const ws = new WebSocket(`${ENGINE_WS_URL}?dbId=${encodeURIComponent(dbId)}`);
+    const ws = openEngineSocket(dbId);
     wsRef.current = ws;
 
     ws.onopen = () => setWsConnected(true);
@@ -504,7 +505,9 @@ export function PlaygroundApp() {
         <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1 font-mono text-[11px] text-[#c7bfb5] backdrop-blur-md">
             <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-            PaperMC 1.20.4 · Zero Plugins · Mineflayer Workers
+            {DEMO_MODE
+              ? 'Interactive demo · Simulated Minecraft server'
+              : 'PaperMC 1.20.4 · Zero Plugins · Mineflayer Workers'}
           </div>
 
           <h1 className="text-5xl font-bold tracking-tight text-[#faf7f2] sm:text-6xl">
@@ -514,6 +517,20 @@ export function PlaygroundApp() {
           <p className="mt-3 max-w-lg text-base leading-relaxed text-[#b8afa4]">
             Redis, but it&apos;s Minecraft&apos;s problem now. An actual database stored inside real Minecraft chests and operated by live bots.
           </p>
+
+          {DEMO_MODE && (
+            <p className="mt-2 max-w-lg text-sm leading-relaxed text-[#b8afa4]">
+              This demo simulates the server in your browser, timed from the real thing.{' '}
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#e7e0d6] underline decoration-white/30 underline-offset-4 transition hover:decoration-white"
+              >
+                Run the real one from GitHub
+              </a>
+            </p>
+          )}
 
           {(capacity?.atCapacity || errorCode === 'AT_CAPACITY') ? (
             <div className="mt-6 w-full max-w-md rounded-2xl border border-amber-500/30 bg-[#161310]/85 px-5 py-4 text-left backdrop-blur-md">
@@ -578,7 +595,7 @@ export function PlaygroundApp() {
 
           <p className="mt-6 rounded-full border border-white/[0.08] bg-black/45 px-3.5 py-1 font-mono text-[11px] text-[#b8afa4] backdrop-blur-sm">
             {capacity
-              ? `${capacity.availableSlots} of ${capacity.maxDatabases} warehouse slots open · 3 live workers · 24h ephemeral session`
+              ? `${capacity.availableSlots} of ${capacity.maxDatabases} warehouse slots open · 3 ${DEMO_MODE ? 'simulated' : 'live'} workers · 24h ephemeral session`
               : '3 workers construct your open-wall room live · 24h ephemeral session'}
           </p>
         </div>
@@ -629,7 +646,9 @@ export function PlaygroundApp() {
                 ? `Building ${buildPct}%`
                 : snapshot.status === 'recovering'
                   ? 'Scanning MC…'
-                  : 'Live'}
+                  : DEMO_MODE
+                    ? 'Demo'
+                    : 'Live'}
             </span>
           </span>
         </div>

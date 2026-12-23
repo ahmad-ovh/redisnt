@@ -10,6 +10,7 @@ import {
   TerminalWindow,
   X
 } from '@phosphor-icons/react';
+import { DEMO_MODE } from '@/lib/demo';
 import type { ExperienceMode } from './CommandDock';
 
 interface OnboardingOverlayProps {
@@ -39,16 +40,20 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       image: '/images/onboarding/storage-chests.jpg',
       imageAlt: '3D render of an open Minecraft chest and barrel holding paper, gold nuggets, emeralds, and name tags',
       flow: ['You save data', 'Turned into MC item', 'Placed in Chest / Barrel'],
-      footnote: 'Zero Minecraft plugins. Zero hidden SQL or Redis server behind the curtain.'
+      footnote: DEMO_MODE
+        ? 'In this demo the Minecraft server is simulated in your browser. The real version runs on an actual one.'
+        : 'Zero Minecraft plugins. Zero hidden SQL or Redis server behind the curtain.'
     },
     {
       eyebrow: '02 · LIVE AUTONOMOUS WORKERS',
       title: 'Steve, Kai & Ari are your database engine.',
-      body: 'Every action sends real Mineflayer bots walking across the warehouse floor. Ask to save three things at once? All three bots split up, walk around each other, open three different chests, and drop your items in parallel.',
+      body: 'Every action sends Mineflayer bots walking across the warehouse floor. Ask to save three things at once? All three bots split up, walk around each other, open three different chests, and drop your items in parallel.',
       image: '/images/onboarding/workers-warehouse.jpg',
       imageAlt: '3D render of three Minecraft workers walking toward separate chests inside an open-wall warehouse',
       flow: ['Click Save / Demo', '3 Bots fan out', 'Real lids open & save'],
-      footnote: 'Every footstep, chest creak, and lid opening you see is happening live on a real Minecraft server.'
+      footnote: DEMO_MODE
+        ? 'You are watching a simulation, timed from recordings of the bots on a real Minecraft server.'
+        : 'Every footstep, chest creak, and lid opening you see is happening live on a real Minecraft server.'
     },
     {
       eyebrow: '03 · UNKILLABLE (BY MINECRAFT RULES)',
@@ -68,7 +73,9 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       image: '/images/onboarding/storage-chests.jpg',
       imageAlt: '3D render of an open Minecraft chest and barrel holding Redis items',
       flow: ['RESP2 Command', 'FNV-1a Hash Bucket', 'Vanilla 1.20.4 NBT'],
-      footnote: 'Works over WebSocket here — or point standard redis-cli directly at local port 6379.'
+      footnote: DEMO_MODE
+        ? 'This demo runs the real engine over a simulated world. Self-host it to use standard redis-cli on port 6379.'
+        : 'Works over WebSocket here — or point standard redis-cli directly at local port 6379.'
     },
     {
       eyebrow: '02 · CONCURRENCY & PHYSICAL LOCKING',

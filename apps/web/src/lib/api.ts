@@ -5,11 +5,13 @@ import type {
   DatabaseStateSnapshot,
   KeyRecordSummary
 } from '@redisnt/shared';
+import { DEMO_MODE, getDemoEngine, openDemoSocket, type EngineSocket } from './demo';
+import type { DemoEngine } from '@engine/simulation/demoEngine';
 
-export const ENGINE_HTTP_URL =
+const ENGINE_HTTP_URL =
   process.env.NEXT_PUBLIC_ENGINE_HTTP_URL || 'http://localhost:4000';
 
-export const ENGINE_WS_URL =
+const ENGINE_WS_URL =
   process.env.NEXT_PUBLIC_ENGINE_WS_URL || 'ws://localhost:4000/ws';
 
 export class ApiError extends Error {
@@ -34,6 +36,26 @@ export class ApiError extends Error {
     this.retryAfterSec = opts.retryAfterSec;
     this.capacity = opts.capacity;
   }
+}
+
+/** Runs a request against the in-browser demo engine, with the same errors as the HTTP API. */
+async function callDemo<T>(request: (engine: DemoEngine) => Promise<T>): Promise<T> {
+  try {
+    return await request(await getDemoEngine());
+  } catch (err) {
+    const { status, code, retryAfterSec } = err as { status?: number; code?: string; retryAfterSec?: number };
+    throw new ApiError(err instanceof Error ? err.message : String(err), {
+      status: status ?? 500,
+      code: code ?? 'INTERNAL_ERROR',
+      retryAfterSec
+    });
+  }
+}
+
+/** Opens the live event stream for a database. */
+export function openEngineSocket(dbId: string): EngineSocket {
+  if (DEMO_MODE) return openDemoSocket(dbId);
+  return new WebSocket(`${ENGINE_WS_URL}?dbId=${encodeURIComponent(dbId)}`);
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -96,6 +118,7 @@ export interface SessionResponse {
 }
 
 export async function fetchSession(): Promise<SessionResponse> {
+  if (DEMO_MODE) return callDemo((engine) => engine.session());
   return apiFetch<SessionResponse>('/api/session');
 }
 
@@ -104,6 +127,7 @@ export async function provisionDatabase(): Promise<{
   snapshot: DatabaseStateSnapshot;
   capacity: CapacitySnapshot;
 }> {
+  if (DEMO_MODE) return callDemo((engine) => engine.provision());
   return apiFetch('/api/databases?async=true', { method: 'POST' });
 }
 
@@ -128,6 +152,7 @@ export async function executeCommand(
   trace: CommandTrace;
   keys: KeyRecordSummary[];
 }> {
+  if (DEMO_MODE) return callDemo((engine) => engine.command(dbId, command));
   return apiFetch(`/api/databases/${encodeURIComponent(dbId)}/command`, {
     method: 'POST',
     body: JSON.stringify({ command })
@@ -138,6 +163,7 @@ export async function inspectContainerPhysical(
   dbId: string,
   containerId: string
 ): Promise<ContainerSnapshot> {
+  if (DEMO_MODE) return callDemo((engine) => engine.inspect(dbId, containerId));
   return apiFetch(
     `/api/databases/${encodeURIComponent(dbId)}/containers/${encodeURIComponent(containerId)}`
   );
@@ -148,6 +174,7 @@ export async function triggerReconstruct(dbId: string): Promise<{
   manifestFound: boolean;
   snapshot: DatabaseStateSnapshot;
 }> {
+  if (DEMO_MODE) return callDemo((engine) => engine.reconstruct(dbId));
   return apiFetch(`/api/databases/${encodeURIComponent(dbId)}/reconstruct`, {
     method: 'POST'
   });
@@ -157,12 +184,18 @@ export async function deleteDatabase(dbId: string): Promise<{
   deleted: boolean;
   capacity: CapacitySnapshot;
 }> {
+  if (DEMO_MODE) return callDemo((engine) => engine.destroy(dbId));
   return apiFetch(`/api/databases/${encodeURIComponent(dbId)}`, {
     method: 'DELETE'
   });
 }
 
 export async function downloadExport(dbId: string, format: 'json' | 'resp'): Promise<void> {
+  if (DEMO_MODE) {
+    const data = await callDemo((engine) => engine.export(dbId, format));
+    saveFile(new Blob([data], { type: format === 'json' ? 'application/json' : 'text/plain' }), `${dbId}.${format}`);
+    return;
+  }
   const res = await fetch(
     `${ENGINE_HTTP_URL}/api/databases/${encodeURIComponent(dbId)}/export?format=${format}`,
     { credentials: 'include' }
@@ -177,11 +210,14 @@ export async function downloadExport(dbId: string, format: 'json' | 'resp'): Pro
     }
     throw new ApiError(msg, { status: res.status });
   }
-  const blob = await res.blob();
+  saveFile(await res.blob(), `${dbId}.${format}`);
+}
+
+function saveFile(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${dbId}.${format}`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();

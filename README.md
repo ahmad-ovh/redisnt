@@ -70,7 +70,7 @@ No boring wall of identical books. Every Redis structure maps to visually distin
 **Requirements:** Node.js 20+ and Java 17 (for PaperMC 1.20.4).
 
 ```powershell
-git clone https://github.com/YOUR_USERNAME/redisnt.git
+git clone https://github.com/ahmad-ovh/redisnt.git
 cd redisnt
 Copy-Item .env.example .env
 npm install
@@ -95,6 +95,8 @@ npm run dev:engine
 # Terminal 3 — Full-Bleed 3D Playground (http://localhost:3000)
 npm run dev:web
 ```
+
+**No Java or Minecraft handy?** Set `NEXT_PUBLIC_DEMO_MODE=true` in `.env` and run only Terminal 3. The browser then simulates the server and bots, running the same Redis engine. The public demo works this way.
 
 *(macOS / Linux equivalents: `cp .env.example .env`, `npm run mc:assets`, `npm run mc:start`.)*
 

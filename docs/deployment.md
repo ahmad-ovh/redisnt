@@ -35,7 +35,7 @@ Because offline mode disables Mojang authentication, anyone who discovers your M
 ## 2. Personal VPS (`apps/engine`)
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/redisnt.git
+git clone https://github.com/ahmad-ovh/redisnt.git
 cd redisnt
 cp .env.example .env
 # Fill in MC_HOST, MC_PORT, CORS_ORIGIN, SESSION_SECRET, and SESSION_COOKIE_SECURE=true
@@ -99,11 +99,26 @@ engine.yourdomain.com {
 
 ## 3. Vercel (`apps/web`)
 
-1. Import the repository in Vercel.
-2. Set **Root Directory** to `apps/web` (or configure Build Command `npm run build:shared && npm run build:web` and Output Directory `apps/web/.next`).
-3. Add environment variables:
-   ```env
-   NEXT_PUBLIC_ENGINE_HTTP_URL=https://engine.yourdomain.com
-   NEXT_PUBLIC_ENGINE_WS_URL=wss://engine.yourdomain.com/ws
-   ```
-4. Deploy! Browser clients talk straight to your VPS engine over HTTPS/WSS.
+Import the repository in Vercel and deploy. The included `vercel.json` files work with **Root Directory** set to either the repository root or `apps/web`; leave the build settings on their defaults. The build runs `scripts/vercel-build.mjs`, which downloads the official Minecraft textures and sounds from Mojang, so they are on the site but never in Git. If they can't be fetched, the build fails instead of shipping without them.
+
+### Demo mode (default on Vercel)
+
+With `NEXT_PUBLIC_DEMO_MODE=true`, the site simulates the engine, the bots and the Minecraft server in the visitor's browser and never contacts a real one:
+
+* It runs the real Redis command engine, item encoding and chest locks from `apps/engine/src`, on top of a simulated world (`apps/engine/src/simulation`).
+* Bots use vanilla walking physics, and chest timings are matched to recordings of a real server.
+* Every visitor gets a private room in one of 64 regions. It is kept in their browser for 24 hours, so there is no shared load and nothing to take down.
+
+Try it locally by setting `NEXT_PUBLIC_DEMO_MODE=true` in `.env`, then `npm run dev:web`. No engine or Minecraft server is needed.
+
+### Connecting to a real engine
+
+Set these environment variables in Vercel and redeploy:
+
+```env
+NEXT_PUBLIC_DEMO_MODE=false
+NEXT_PUBLIC_ENGINE_HTTP_URL=https://engine.yourdomain.com
+NEXT_PUBLIC_ENGINE_WS_URL=wss://engine.yourdomain.com/ws
+```
+
+Browser clients then talk straight to your VPS engine over HTTPS/WSS.

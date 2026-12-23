@@ -23,9 +23,9 @@ What lands in gitignored `apps/web/public/mc-assets/`:
 
 ---
 
-## Option 2: Swap In Your Own Resource Pack (Great for Vercel!)
+## Option 2: Swap In Your Own Resource Pack
 
-Because `apps/web/public/mc-assets/` is gitignored (no redistributed Mojang binaries), public Vercel deploys automatically render Redisn't's **built-in original procedural pixel-art blocks, timber-and-iron chests, voxel-engineer workers, and item icons** with zero 404s.
+Vercel builds run the extractor automatically (see [deployment.md](deployment.md)). Anywhere `apps/web/public/mc-assets/` is missing, Redisn't renders its **built-in original procedural pixel-art blocks, timber-and-iron chests, voxel-engineer workers, and item icons** with zero 404s.
 
 If you want a custom or open-source **CC0 / MIT** pixel pack on your public Vercel deployment:
 

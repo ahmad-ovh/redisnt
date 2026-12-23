@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import type {
   CommandTrace,
   ContainerSnapshot,
@@ -686,7 +685,7 @@ export class RedisDatabase {
         const lines = [
           '# Server',
           'redisnt_version:1.0.0',
-          'storage_backend:minecraft_papermc_1.20.4_zero_plugins',
+          `storage_backend:${this.driver.backendLabel ?? 'minecraft_papermc_1.20.4_zero_plugins'}`,
           `db_id:${this.dbId}`,
           `region_index:${this.regionIndex}`,
           `room_origin:${this.blueprint.origin.x},${this.blueprint.origin.y},${this.blueprint.origin.z}`,

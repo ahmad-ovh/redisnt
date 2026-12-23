@@ -11,6 +11,7 @@ import {
   Terminal,
   X
 } from '@phosphor-icons/react';
+import { DEMO_MODE } from '@/lib/demo';
 
 export type ExperienceMode = 'simple' | 'cli';
 
@@ -182,10 +183,14 @@ export function CommandDock({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-xs font-semibold text-[#faf7f2]">
-                  Yes — this is an actual database living inside Minecraft.
+                  {DEMO_MODE
+                    ? 'This demo is simulated. The real one lives inside Minecraft.'
+                    : 'Yes — this is an actual database living inside Minecraft.'}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#b8afa4]">
-                  No fake animations and no hidden SQL or Redis server behind the scenes. Every time you save or read data:
+                  {DEMO_MODE
+                    ? 'Your browser runs the same Redis engine over a simulated world, timed from the real server. When you run it yourself:'
+                    : 'No fake animations and no hidden SQL or Redis server behind the scenes. Every time you save or read data:'}
                 </p>
               </div>
               <button
@@ -220,7 +225,7 @@ export function CommandDock({
             </div>
 
             <p className="mt-2.5 font-mono text-[10px] text-[#8f867b]">
-              Tip: Click any chest or barrel in 3D to peek at the real Minecraft items inside.
+              Tip: Click any chest or barrel in 3D to peek at the Minecraft items inside.
             </p>
           </div>
         )}
@@ -230,8 +235,12 @@ export function CommandDock({
           <div className="hud-glass mb-2 overflow-hidden rounded-xl p-1.5">
             <div className="px-2.5 py-1 text-[11px] font-medium text-[#9b9286]">
               {mode === 'simple'
-                ? 'Trigger real Minecraft database actions'
-                : 'Run a real physical Redis command'}
+                ? DEMO_MODE
+                  ? 'Try a database action'
+                  : 'Trigger real Minecraft database actions'
+                : DEMO_MODE
+                  ? 'Run a Redis command'
+                  : 'Run a real physical Redis command'}
             </div>
             <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
               {(mode === 'simple' ? SIMPLE_ACTIONS : CLI_EXAMPLES).map((item) => (
