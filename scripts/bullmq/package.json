@@ -1,0 +1,13 @@
+{
+  "name": "redisnt-bullmq-check",
+  "private": true,
+  "type": "module",
+  "description": "Runs BullMQ, a job queue built on Redis, against the engine",
+  "scripts": {
+    "start": "node check.mjs"
+  },
+  "dependencies": {
+    "bullmq": "^5.0.0",
+    "ioredis": "^5.0.0"
+  }
+}
