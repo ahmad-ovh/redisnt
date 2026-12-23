@@ -1,0 +1,5 @@
+{
+  "name": "@redisnt/conformance",
+  "private": true,
+  "type": "module"
+}
