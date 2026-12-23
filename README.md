@@ -96,7 +96,7 @@ npm run dev:engine
 npm run dev:web
 ```
 
-**No Java or Minecraft handy?** Set `NEXT_PUBLIC_DEMO_MODE=true` in `.env` and run only Terminal 3. The browser then simulates the server and bots, running the same Redis engine. The public demo works this way.
+**No Java or Minecraft handy?** Set `NEXT_PUBLIC_DEMO_MODE=true` in `.env` and run only Terminal 3. The browser then simulates the server and bots, running the same Redis engine.
 
 *(macOS / Linux equivalents: `cp .env.example .env`, `npm run mc:assets`, `npm run mc:start`.)*
 
