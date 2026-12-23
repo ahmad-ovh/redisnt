@@ -47,6 +47,7 @@ import { Warehouse3DView, type CameraMode } from './Warehouse3DView';
 import { ChestInventoryDialog } from './ChestInventoryDialog';
 import { CommandDock, type ExperienceMode } from './CommandDock';
 import { InspectorDrawer, type DrawerTab } from './InspectorDrawer';
+import { LandingFacts } from './LandingFacts';
 import { OnboardingOverlay } from './OnboardingOverlay';
 
 function formatCountdown(expiresAt: number): string {
@@ -530,11 +531,6 @@ export function PlaygroundApp() {
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(12,11,10,0.45)_0%,rgba(12,11,10,0.9)_75%)]" />
 
         <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center">
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1 font-mono text-[11px] text-[#c7bfb5] backdrop-blur-md">
-            <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-            PaperMC 1.20.4 · Zero Plugins · Mineflayer Workers
-          </div>
-
           <h1 className="text-5xl font-bold tracking-tight text-[#faf7f2] sm:text-6xl">
             Redisn&apos;t
           </h1>
@@ -604,17 +600,13 @@ export function PlaygroundApp() {
             )}
           </div>
 
-          <p className="mt-6 rounded-full border border-white/[0.08] bg-black/45 px-3.5 py-1 font-mono text-[11px] text-[#b8afa4] backdrop-blur-sm">
-            {capacity
-              ? `${capacity.availableSlots} of ${capacity.maxDatabases} warehouse slots open · 3 bots each · 24h ephemeral session`
-              : '3 workers construct your open-wall room live · 24h ephemeral session'}
-          </p>
+          <LandingFacts capacity={capacity} />
 
           <a
             href={REPO_URL}
             target="_blank"
             rel="noreferrer"
-            className="mt-4 text-xs text-[#b8afa4] underline decoration-white/25 underline-offset-4 transition hover:text-[#faf7f2] hover:decoration-white"
+            className="mt-10 text-xs text-[#b8afa4] underline decoration-white/25 underline-offset-4 transition hover:text-[#faf7f2] hover:decoration-white"
           >
             Read the source on GitHub
           </a>
