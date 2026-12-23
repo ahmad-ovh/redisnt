@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banners/deployment.jpg" alt="Deployment: Steve carries a chest over a bridge to another island" width="100%" />
+</p>
+
 # Deployment Guide (Vercel + VPS + Aternos / Paid PaperMC)
 
 Redisn't is built to deploy cleanly across three separate tiers:

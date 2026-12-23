@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banners/custom-textures.jpg" alt="Textures: Steve and Makena in front of a wall of different blocks" width="100%" />
+</p>
+
 # Official Minecraft Assets & Resource Packs
 
 Redisn't supports **official Minecraft 1.20.4 block textures, UV-mapped 3D chest & player models (`Steve`, `Kai`, `Ari`, `Makena`), official item PNGs, and `.ogg` sound effects** extracted locally from your licensed Minecraft installation — plus custom resource-pack overrides.

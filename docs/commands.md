@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banners/commands.jpg" alt="Commands: a typed SET command sends a piece of paper into a chest" width="100%" />
+</p>
+
 # Redis Command Reference
 
 Redisn't speaks real **RESP2** (`apps/engine/src/resp/codec.ts`) — whether you type in the web **CLI**, use the plain-English **Simple** dock, or connect `redis-cli` straight to local port `6379`. Every read and write physically dispatches Mineflayer workers to the corresponding Minecraft chest or barrel.

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banners/contributing.jpg" alt="Contributing: Kai, Steve, Ari and Makena wave next to open chests" width="100%" />
+</p>
+
 # Contributing to Redisn't
 
 Contributions, bug reports, and clever Minecraft storage ideas are always welcome!

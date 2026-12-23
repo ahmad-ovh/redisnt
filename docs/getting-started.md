@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banners/getting-started.jpg" alt="Getting started: Steve, Kai and Ari put up the first wall of a room" width="100%" />
+</p>
+
 # Getting Started
 
 Spin up the complete Redisn't stack (PaperMC 1.20.4 + Node.js Engine + 3D Web Playground) on your own machine in a few minutes.

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banners/architecture.jpg" alt="Architecture: items rise from four open chests into a glass cube" width="100%" />
+</p>
+
 # System Architecture
 
 Redisn't treats a Vanilla/PaperMC 1.20.4 world as a physical disk drive. No plugins, no mods, and no hidden external database — every record lives inside real Minecraft chests and barrels, operated by Creative-mode Mineflayer workers.
