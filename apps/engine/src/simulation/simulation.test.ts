@@ -92,6 +92,24 @@ test('every opened container is closed again, including no-op writes', async () 
   assert.equal(count('container_opened'), count('container_closed'));
 });
 
+test('commands sent together use different bots and never lose an update', async () => {
+  const { engine, dbId, frames, run } = await openRoom(new MemoryStorage(), 40);
+  frames.length = 0;
+  const replies = await Promise.all(['a', 'b', 'c'].map(() => run('INCR race')));
+  assert.deepEqual(replies.map((r) => r.replace(/\D/g, '')).sort(), ['1', '2', '3']);
+
+  frames.length = 0;
+  await Promise.all([run('SET motto x'), run('HSET player job builder'), run('SADD biomes desert')]);
+  const used = new Set(
+    frames
+      .filter((f) => f.type === 'operation_event')
+      .map((f) => (f.payload as { workerId?: string }).workerId)
+      .filter(Boolean)
+  );
+  assert.equal(used.size, 3);
+  await engine.destroy(dbId);
+});
+
 test('a page reload restores the same database without replaying the walk', async () => {
   const { storage, dbId, run } = await openRoom();
   await run('SET keep me');

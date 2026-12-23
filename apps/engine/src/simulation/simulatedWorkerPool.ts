@@ -63,6 +63,7 @@ interface SimWorker {
   reservedTile: { x: number; z: number } | null;
   released: boolean;
   busyQueue: Promise<void>;
+  pendingOps: number;
   connecting: Promise<void> | null;
   bayTimer: ReturnType<typeof setTimeout> | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
@@ -244,6 +245,7 @@ export class SimulatedWorkerPool implements PhysicalStorageDriver {
       reservedTile: null,
       released: false,
       busyQueue: Promise.resolve(),
+      pendingOps: 0,
       connecting: null,
       bayTimer: null,
       idleTimer: null
@@ -637,12 +639,15 @@ export class SimulatedWorkerPool implements PhysicalStorageDriver {
     const spec = blueprint.containers.find((c) => c.id === containerId);
     if (!spec) throw new Error(`ERR unknown container '${containerId}'`);
     const crew = await this.ensureCrew(ctx.dbId, blueprint);
+    const fewest = Math.min(...crew.map((c) => c.pendingOps));
+    const leastBusy = crew.filter((c) => c.pendingOps === fewest);
     const w =
       typeof ctx.preferredWorkerIndex === 'number'
         ? crew[ctx.preferredWorkerIndex % crew.length]
-        : crew.find((c) => c.status === 'idle') ?? crew[Math.floor(Math.random() * crew.length)];
+        : leastBusy.find((c) => c.status === 'idle') ?? leastBusy[0];
 
-    return this.locks.withLock(ctx.dbId, containerId, w.id, (queueMs) =>
+    w.pendingOps++;
+    const operation = this.locks.withLock(ctx.dbId, containerId, w.id, (queueMs) =>
       this.runOnWorker(w, async (clock) => {
         const { label } = spec;
         const at = `(${spec.pos.x}, ${spec.pos.y}, ${spec.pos.z})`;
@@ -681,6 +686,9 @@ export class SimulatedWorkerPool implements PhysicalStorageDriver {
         }
       })
     );
+    return operation.finally(() => {
+      w.pendingOps--;
+    });
   }
 
   async readContainer(containerId: string, ctx: PhysicalOpContext): Promise<ContainerReadResult> {

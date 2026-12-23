@@ -45,6 +45,8 @@ interface PooledWorker {
   opReady: boolean;
   connectingPromise: Promise<Bot> | null;
   busyQueue: Promise<void>;
+  /** Container operations assigned but not finished, including ones waiting for a lock. */
+  pendingOps: number;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -111,7 +113,8 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
         lastActiveAt: 0,
         opReady: username === config.mcSeedOpUser,
         connectingPromise: null,
-        busyQueue: Promise.resolve()
+        busyQueue: Promise.resolve(),
+        pendingOps: 0
       });
     }
 
@@ -1118,13 +1121,30 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     await sleep(250);
   }
 
+  /** Takes the container lock for `worker`, counting the operation as assigned while it waits. */
+  private async withAssignedLock<T>(
+    worker: PooledWorker,
+    dbId: string,
+    containerId: string,
+    fn: (queueMs: number) => Promise<T>
+  ): Promise<T> {
+    worker.pendingOps++;
+    try {
+      return await this.locks.withLock(dbId, containerId, worker.id, fn);
+    } finally {
+      worker.pendingOps--;
+    }
+  }
+
   private pickWorker(workers: PooledWorker[], preferredIndex?: number): PooledWorker {
     if (typeof preferredIndex === 'number' && workers.length > 0) {
       return workers[preferredIndex % workers.length];
     }
-    const idle = workers.find((w) => w.status === 'idle');
-    if (idle) return idle;
-    return workers[Math.floor(Math.random() * workers.length)];
+    // Count assigned work, not just status: commands sent together are all assigned before
+    // the first worker starts moving, and must not pile onto the same one.
+    const fewest = Math.min(...workers.map((w) => w.pendingOps));
+    const leastBusy = workers.filter((w) => w.pendingOps === fewest);
+    return leastBusy.find((w) => w.status === 'idle') ?? leastBusy[0];
   }
 
   /**
@@ -1141,7 +1161,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     const workers = await this.ensureWorkersForDb(ctx.dbId, ctx.blueprint);
     const worker = this.pickWorker(workers, ctx.preferredWorkerIndex);
 
-    return this.locks.withLock(ctx.dbId, containerId, worker.id, async (queueMs) => {
+    return this.withAssignedLock(worker, ctx.dbId, containerId, async (queueMs) => {
       return this.runOnWorker(worker, async () => {
         const bot = worker.bot!;
         worker.targetContainerId = containerId;
@@ -1245,7 +1265,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     const workers = await this.ensureWorkersForDb(ctx.dbId, ctx.blueprint);
     const worker = this.pickWorker(workers, ctx.preferredWorkerIndex);
 
-    return this.locks.withLock(ctx.dbId, containerId, worker.id, async (queueMs) => {
+    return this.withAssignedLock(worker, ctx.dbId, containerId, async (queueMs) => {
       return this.runOnWorker(worker, async () => {
         const bot = worker.bot!;
         worker.targetContainerId = containerId;
