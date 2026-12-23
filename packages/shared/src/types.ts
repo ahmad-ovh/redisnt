@@ -201,6 +201,15 @@ export interface DatabaseStateSnapshot {
   };
 }
 
+export interface CapacitySnapshot {
+  activeDatabases: number;
+  maxDatabases: number;
+  availableSlots: number;
+  busyWorkers: number;
+  maxWorkers: number;
+  atCapacity: boolean;
+}
+
 export interface ServerToClientMessage {
   type:
     | 'snapshot'

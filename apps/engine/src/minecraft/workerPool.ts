@@ -11,6 +11,7 @@ import minecraftData from 'minecraft-data';
 import prismarineItemPkg, { type Item as PrismarineItemType } from 'prismarine-item';
 import { Vec3 } from 'vec3';
 import type { EngineConfig } from '../config.js';
+import { CapacityError } from '../server/security.js';
 import { decodeRecordFromNbt } from '../storage/itemCodec.js';
 import { ContainerLockManager } from '../storage/lockManager.js';
 import {
@@ -152,6 +153,16 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
       .map((w) => this.toSnapshot(w));
   }
 
+  getPoolCapacity(): { busyWorkers: number; maxWorkers: number; availableWorkers: number } {
+    const busyWorkers = this.workers.filter((w) => w.assignedDbId !== null).length;
+    const maxWorkers = this.workers.length;
+    return {
+      busyWorkers,
+      maxWorkers,
+      availableWorkers: Math.max(0, maxWorkers - busyWorkers)
+    };
+  }
+
   reassignDbId(oldDbId: string, newDbId: string): void {
     for (const w of this.workers) {
       if (w.assignedDbId === oldDbId) {
@@ -236,21 +247,24 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     let leased = this.workers.filter((w) => w.assignedDbId === dbId);
 
     while (leased.length < desired) {
-      // Pick unassigned worker, preferring seed OP first if not assigned
+      // Only claim unassigned workers (never steal workers from another active visitor's database)
       const candidate =
         this.workers.find((w) => w.assignedDbId === null && w.username === this.config.mcSeedOpUser) ??
-        this.workers.find((w) => w.assignedDbId === null) ??
-        this.workers
-          .filter((w) => w.assignedDbId !== dbId && w.status === 'idle')
-          .sort((a, b) => a.lastActiveAt - b.lastActiveAt)[0];
+        this.workers.find((w) => w.assignedDbId === null);
 
       if (!candidate) break;
       candidate.assignedDbId = dbId;
       leased.push(candidate);
     }
 
-    if (leased.length === 0) {
-      throw new Error('ERR no Mineflayer workers available in global pool');
+    if (leased.length < desired) {
+      // Roll back partial lease if we couldn't secure a full crew for this database
+      for (const w of leased) {
+        if (w.status === 'disconnected') {
+          w.assignedDbId = null;
+        }
+      }
+      throw new CapacityError();
     }
 
     // Connect seed/first worker first so it can OP peers if needed

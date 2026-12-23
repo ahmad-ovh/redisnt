@@ -77,6 +77,8 @@ export interface PhysicalStorageDriver {
   releaseDbWorkers(dbId: string): void;
 
   reassignDbId?(oldDbId: string, newDbId: string): void;
+
+  getPoolCapacity?(): { busyWorkers: number; maxWorkers: number; availableWorkers: number };
 }
 
 export function decodedSlotsToSnapshot(

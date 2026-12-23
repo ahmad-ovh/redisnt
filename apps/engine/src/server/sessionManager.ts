@@ -1,24 +1,28 @@
 import crypto from 'node:crypto';
-import { buildRoomBlueprint } from '@redisnt/shared';
+import { buildRoomBlueprint, type CapacitySnapshot } from '@redisnt/shared';
 import type { EngineConfig } from '../config.js';
 import { RedisDatabase } from '../redis/databaseInstance.js';
 import type { PhysicalStorageDriver } from '../storage/storageInterface.js';
+import { CapacityError, RateLimitError } from './security.js';
 
 interface SessionRecord {
   sessionId: string;
   dbId: string;
+  ownerIp: string;
   createdAt: number;
   lastSeenAt: number;
 }
 
 /**
  * Manages anonymous visitor sessions, isolated database regions on the world grid,
- * cold discovery/reconstruction of existing regions from Minecraft, and daily expiration cleanup.
+ * strict ownership enforcement, capacity accounting, cold discovery/reconstruction,
+ * and daily expiration cleanup.
  */
 export class DatabaseManager {
   private readonly config: EngineConfig;
   private readonly driver: PhysicalStorageDriver;
   private readonly databases = new Map<string, RedisDatabase>();
+  private readonly dbOwners = new Map<string, { sessionId: string; ownerIp: string }>();
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly usedRegions = new Set<number>();
   private cleanupTimer: NodeJS.Timeout | null = null;
@@ -55,6 +59,53 @@ export class DatabaseManager {
     return this.databases.get(rec.dbId);
   }
 
+  isSessionOwner(sessionId: string | null | undefined, dbId: string): boolean {
+    if (!sessionId) return false;
+    const owner = this.dbOwners.get(dbId);
+    if (owner && owner.sessionId === sessionId) return true;
+    const rec = this.sessions.get(sessionId);
+    return rec?.dbId === dbId;
+  }
+
+  countActiveDatabasesForIp(ownerIp: string): number {
+    let count = 0;
+    for (const [dbId, owner] of this.dbOwners) {
+      const db = this.databases.get(dbId);
+      if (db && db.status !== 'expired' && owner.ownerIp === ownerIp) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  getCapacitySnapshot(): CapacitySnapshot {
+    const maxDatabases = Math.max(
+      1,
+      Math.floor(this.config.mcMaxWorkers / Math.max(1, this.config.mcWorkersPerDb))
+    );
+    let activeDatabases = 0;
+    for (const db of this.databases.values()) {
+      if (db.status !== 'expired') activeDatabases++;
+    }
+    const pool = this.driver.getPoolCapacity?.() ?? {
+      busyWorkers: activeDatabases * this.config.mcWorkersPerDb,
+      maxWorkers: this.config.mcMaxWorkers,
+      availableWorkers: Math.max(0, this.config.mcMaxWorkers - activeDatabases * this.config.mcWorkersPerDb)
+    };
+    const availableByPool = Math.floor(pool.availableWorkers / Math.max(1, this.config.mcWorkersPerDb));
+    const availableByLimit = Math.max(0, maxDatabases - activeDatabases);
+    const availableSlots = Math.min(availableByPool, availableByLimit);
+
+    return {
+      activeDatabases,
+      maxDatabases,
+      availableSlots,
+      busyWorkers: pool.busyWorkers,
+      maxWorkers: pool.maxWorkers,
+      atCapacity: availableSlots <= 0
+    };
+  }
+
   listDatabases(): Array<{
     dbId: string;
     regionIndex: number;
@@ -81,13 +132,32 @@ export class DatabaseManager {
   }
 
   /**
-   * Provisions a brand new isolated database in its own Minecraft region and associates it
-   * with the visitor's anonymous session.
+   * Synchronously reserves a region & database record for `sessionId` after checking
+   * per-IP active-DB limits and global worker pool capacity.
+   * Returns `{ db, isNew }` so callers can kick off `db.provision()` cleanly.
    */
-  async createDatabaseForSession(sessionId: string): Promise<RedisDatabase> {
+  reserveDatabaseForSession(
+    sessionId: string,
+    ownerIp: string
+  ): { db: RedisDatabase; isNew: boolean } {
     const existing = this.getDatabaseForSession(sessionId);
     if (existing && existing.status !== 'expired') {
-      return existing;
+      return { db: existing, isNew: false };
+    }
+
+    // Prevent a single visitor clearing cookies from exhausting the global worker pool
+    if (this.countActiveDatabasesForIp(ownerIp) >= this.config.rateLimitMaxDbsPerIp) {
+      throw new RateLimitError(
+        `You already have an active warehouse running from this network (limit: ${this.config.rateLimitMaxDbsPerIp}). Wait for it to expire or keep your session cookie.`,
+        60,
+        'IP_DB_LIMIT'
+      );
+    }
+
+    // Atomic capacity check before allocating a region or spawning bots
+    const cap = this.getCapacitySnapshot();
+    if (cap.atCapacity) {
+      throw new CapacityError();
     }
 
     const regionIndex = this.allocateRegionIndex();
@@ -110,37 +180,83 @@ export class DatabaseManager {
     });
 
     this.databases.set(dbId, db);
+    this.dbOwners.set(dbId, { sessionId, ownerIp });
     this.sessions.set(sessionId, {
       sessionId,
       dbId,
+      ownerIp,
       createdAt: now,
       lastSeenAt: now
     });
     if (!this.defaultDbId) this.defaultDbId = dbId;
 
-    await db.provision();
-    return db;
+    return { db, isNew: true };
+  }
+
+  /**
+   * Provisions a brand new isolated database in its own Minecraft region and associates it
+   * with the visitor's anonymous session.
+   */
+  async createDatabaseForSession(sessionId: string, ownerIp = 'unknown'): Promise<RedisDatabase> {
+    const { db, isNew } = this.reserveDatabaseForSession(sessionId, ownerIp);
+    if (!isNew) return db;
+
+    try {
+      await db.provision();
+      return db;
+    } catch (err) {
+      // Release failed reservation so it never leaks worker/region capacity
+      this.cleanupFailedReservation(db.dbId, sessionId);
+      throw err;
+    }
+  }
+
+  cleanupFailedReservation(dbId: string, sessionId: string): void {
+    const db = this.databases.get(dbId);
+    if (!db) return;
+    this.driver.releaseDbWorkers(dbId);
+    this.databases.delete(dbId);
+    this.dbOwners.delete(dbId);
+    this.usedRegions.delete(db.regionIndex);
+    const rec = this.sessions.get(sessionId);
+    if (rec?.dbId === dbId) {
+      this.sessions.delete(sessionId);
+    }
+    if (this.defaultDbId === dbId) {
+      this.defaultDbId = this.databases.keys().next().value ?? null;
+    }
   }
 
   /**
    * Cold-recovers an existing database region directly from Minecraft chests & barrels
    * (zero external state needed — reads the `meta-0` manifest + all 14 containers).
    */
-  async recoverRegion(regionIndex: number, attachSessionId?: string): Promise<RedisDatabase> {
+  async recoverRegion(
+    regionIndex: number,
+    attachSessionId?: string,
+    ownerIp = 'unknown'
+  ): Promise<RedisDatabase> {
     // Check if already loaded
     for (const db of this.databases.values()) {
       if (db.regionIndex === regionIndex) {
         await db.reconstructFromMinecraft();
         if (attachSessionId) {
+          this.dbOwners.set(db.dbId, { sessionId: attachSessionId, ownerIp });
           this.sessions.set(attachSessionId, {
             sessionId: attachSessionId,
             dbId: db.dbId,
+            ownerIp,
             createdAt: Date.now(),
             lastSeenAt: Date.now()
           });
         }
         return db;
       }
+    }
+
+    const cap = this.getCapacitySnapshot();
+    if (cap.atCapacity) {
+      throw new CapacityError();
     }
 
     this.usedRegions.add(regionIndex);
@@ -162,7 +278,13 @@ export class DatabaseManager {
       driver: this.driver
     });
 
-    await db.reconstructFromMinecraft();
+    try {
+      await db.reconstructFromMinecraft();
+    } catch (err) {
+      this.driver.releaseDbWorkers(placeholderId);
+      this.usedRegions.delete(regionIndex);
+      throw err;
+    }
 
     // Check if manifest in meta-0 contained the original dbId
     const metaContainer = db.getSnapshot().containers.find((c) => c.id === 'meta-0');
@@ -182,9 +304,11 @@ export class DatabaseManager {
     if (!this.defaultDbId) this.defaultDbId = finalDb.dbId;
 
     if (attachSessionId) {
+      this.dbOwners.set(finalDb.dbId, { sessionId: attachSessionId, ownerIp });
       this.sessions.set(attachSessionId, {
         sessionId: attachSessionId,
         dbId: finalDb.dbId,
+        ownerIp,
         createdAt: now,
         lastSeenAt: now
       });
@@ -202,6 +326,7 @@ export class DatabaseManager {
     db.status = 'expired';
     await this.driver.reclaimRegion(dbId, db.blueprint);
     this.databases.delete(dbId);
+    this.dbOwners.delete(dbId);
     this.usedRegions.delete(db.regionIndex);
     for (const [sid, rec] of this.sessions) {
       if (rec.dbId === dbId) this.sessions.delete(sid);
