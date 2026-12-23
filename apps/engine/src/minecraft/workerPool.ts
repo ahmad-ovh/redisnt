@@ -1079,7 +1079,7 @@ export class MineflayerWorkerPool implements PhysicalStorageDriver {
     );
     await sleep(180);
 
-    // --- STAGE 2: Walk physically on the solid floor to build 3 walls, lights & 14 containers ---
+    // --- STAGE 2: Walk physically on the solid floor to build 3 walls, lights & 19 containers ---
     const upperSlices = partitionByX(upperBlocks);
     await Promise.all(
       workers.map((worker, wIdx) =>

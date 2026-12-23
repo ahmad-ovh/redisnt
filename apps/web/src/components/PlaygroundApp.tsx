@@ -795,7 +795,7 @@ export function PlaygroundApp() {
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#e7e0d6] transition hover:bg-white/[0.07]"
               >
                 <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
-                Export RESP2
+                Export RESP
               </button>
 
               <div className="my-1 border-t border-white/[0.07]" />

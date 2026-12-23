@@ -64,21 +64,21 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
   ],
   cli: [
     {
-      eyebrow: '01 · RESP2 ON THE WIRE, VANILLA NBT ON DISK',
+      eyebrow: '01 · REAL REDIS ON THE WIRE, VANILLA NBT ON DISK',
       title: 'A real Redis engine where Minecraft is the disk.',
-      body: 'Real binary-safe RESP2 parser and Redis structures (Strings, Lists, Hashes, Sets, TTLs, MULTI/EXEC) with zero plugins. Strings map to Paper, integers to Gold Nugget stacks, Hashes to Name Tags inside Barrels, and >3 KB values spill into Book & Quill.',
+      body: '210 Redis commands with zero plugins: strings, lists, hashes, sets, sorted sets, streams, geo, transactions and Lua scripts. Strings map to Paper, integers to Gold Nugget stacks, Hashes to Name Tags inside Barrels, and >3 KB values spill into Book & Quill.',
       clip: '/images/onboarding/command-to-chest',
       clipAlt: 'A typed SET command makes Steve drop a piece of paper into a chest',
-      flow: ['RESP2 Command', 'FNV-1a Hash Bucket', 'Vanilla 1.20.4 NBT'],
+      flow: ['Redis Command', 'FNV-1a Hash Bucket', 'Vanilla 1.20.4 NBT'],
       footnote: 'Run it yourself and standard redis-cli connects straight to it on port 6379.'
     },
     {
-      eyebrow: '02 · CONCURRENCY & PHYSICAL LOCKING',
-      title: 'Per-container mutexes + 3 parallel workers.',
-      body: 'Deterministic hash bucketing across bucket-0..5 avoids dual-write index desync. Each chest has an exclusive lock while MSET fans writes across Steve, Kai & Ari simultaneously using collision-free A* WASD walking and two-phase WindowClick transfers.',
+      eyebrow: '02 · TRANSACTIONS & PHYSICAL LOCKING',
+      title: 'Locks on every chest, and a journal in a barrel.',
+      body: 'A command locks the chests it needs, then Steve, Kai & Ari fan out. If more than one item changes, a bot first puts a Written Book with the whole change into the journal barrel. Kill the engine halfway, and the next start reads the book and finishes the job.',
       clip: '/images/onboarding/workers-warehouse',
       clipAlt: 'Steve, Kai and Ari each run to a chest, store an item and come back for more',
-      flow: ['MSET k1 v1 k2 v2', 'Per-Chest Mutex', '3x Parallel Bots'],
+      flow: ['MSET k1 v1 k2 v2', 'Book in the Barrel', '3x Parallel Bots'],
       footnote: 'Every read (GET, LRANGE, HGETALL) physically opens the Minecraft container — no fake cache.'
     },
     {
@@ -87,7 +87,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       body: 'Pick Reconstruct from Minecraft in the menu (or hard-kill apps/engine) anytime. Workers scan all 19 containers in parallel, read the Filled Map manifest in meta-0, and rebuild every key, collection, overflow book, and TTL directly from Minecraft.',
       clip: '/images/onboarding/cold-recovery',
       clipAlt: 'A glass cube of data goes dark, then Steve opens every chest and it fills up again',
-      flow: ['Cold Empty Boot', '14-Container Scan', 'Zero Data Loss'],
+      flow: ['Cold Empty Boot', '19-Container Scan', 'Zero Data Loss'],
       footnote: 'Click any chest or barrel in 3D to inspect raw NBT lore, slots, and Redis metadata.'
     }
   ]
@@ -227,7 +227,7 @@ export function OnboardingOverlay({
                   I know Redis
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-[#9b9286]">
-                  Give me the RESP2 CLI and the 30-second tour of how NBT storage, locks &amp; recovery work.
+                  Give me the Redis CLI and the 30-second tour of how NBT storage, locks &amp; recovery work.
                 </p>
               </button>
             </div>
@@ -310,7 +310,7 @@ export function OnboardingOverlay({
                     onClick={() => onComplete(chosenMode)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-red-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-400"
                   >
-                    <span>{chosenMode === 'cli' ? 'Open RESP2 CLI' : 'Start Playing'}</span>
+                    <span>{chosenMode === 'cli' ? 'Open Redis CLI' : 'Start Playing'}</span>
                     <ArrowRight className="h-3.5 w-3.5" weight="bold" />
                   </button>
                 )}

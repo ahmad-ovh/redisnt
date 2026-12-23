@@ -283,7 +283,7 @@ export function CommandDock({
                   onChange={(e) => setShowResp(e.target.checked)}
                   className="accent-red-500"
                 />
-                Raw RESP2
+                Raw RESP
               </label>
             </div>
             <div className="flex-1 space-y-2 overflow-y-auto p-3 font-mono text-xs">
