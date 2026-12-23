@@ -90,3 +90,8 @@ export function register(table: LuaTable, functions: Record<string, HostCallback
 export function createLibrary(functions: Record<string, HostCallback>): LuaTable {
   return register(new LuaTable(0, Object.keys(functions).length), functions);
 }
+
+/** Where library code reports work that a single call hides, such as walking a nested table. */
+export interface Meter {
+  spend(steps: number): void;
+}

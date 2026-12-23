@@ -1,3 +1,4 @@
+import type { Meter } from './args.js';
 import { RaisedError } from '../errors.js';
 import type { LuaValue } from '../value.js';
 
@@ -53,7 +54,12 @@ export class PatternMatcher {
   private readonly starts: number[] = [];
   private readonly lengths: number[] = [];
 
-  constructor(readonly source: string, private readonly pattern: string) {}
+  constructor(
+    readonly source: string,
+    private readonly pattern: string,
+    /** Backtracking can take longer than the age of the universe, so every step counts as work. */
+    private readonly meter: Meter
+  ) {}
 
   /** Matches at exactly `start`. Returns the end of the match. */
   matchAt(start: number, patternStart: number): number {
@@ -86,6 +92,7 @@ export class PatternMatcher {
   }
 
   private match(from: number, patternFrom: number): number {
+    this.meter.spend(1);
     const { source, pattern } = this;
     let s = from;
     let p = patternFrom;
@@ -221,6 +228,7 @@ export class PatternMatcher {
     const open = pattern.charCodeAt(p);
     const close = pattern.charCodeAt(p + 1);
     if (s >= source.length || source.charCodeAt(s) !== open) return -1;
+    this.meter.spend((source.length - s) >> 3);
     let depth = 1;
     for (let i = s + 1; i < source.length; i++) {
       const c = source.charCodeAt(i);
@@ -237,6 +245,7 @@ export class PatternMatcher {
     const { source } = this;
     let count = 0;
     while (s + count < source.length && this.matchesSingle(source.charCodeAt(s + count), p, end)) count++;
+    this.meter.spend(count >> 3);
     for (; count >= 0; count--) {
       const result = this.match(s + count, end + 1);
       if (result >= 0) return result;

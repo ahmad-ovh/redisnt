@@ -13,6 +13,7 @@ import { floatArg, formatDouble, int64Arg, intArg, positiveIntArg, timeoutArg } 
 import { scanCursor, scanOptions, scanStep } from '../scan.js';
 import type { ScoredMember, SortedSet } from '../sortedSet.js';
 import { sortedSetAlgebraCommands } from './sortedSetAlgebra.js';
+import { repeats } from '../sampling.js';
 import { scoredPair, scoredPairs, scoredReply, sortedSetRangeCommands } from './sortedSetRanges.js';
 import { numKeys, ONE_KEY, type CommandContext, type DataCommand } from './spec.js';
 
@@ -150,7 +151,7 @@ function blockingMultiPop(ctx: CommandContext): RespValue {
 function sample(ctx: CommandContext, zset: SortedSet, count: number): ScoredMember[] {
   const pick = (from: ScoredMember[]): number => Math.floor(ctx.random() * from.length);
   const pool = [...zset];
-  if (count < 0) return Array.from({ length: -count }, () => pool[pick(pool)]);
+  if (count < 0) return Array.from({ length: repeats(count) }, () => pool[pick(pool)]);
   if (count >= pool.length) return pool;
   return Array.from({ length: count }, () => pool.splice(pick(pool), 1)[0]);
 }

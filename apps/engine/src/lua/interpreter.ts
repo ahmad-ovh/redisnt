@@ -3,6 +3,7 @@ import { ArgumentError, LuaError, RaisedError } from './errors.js';
 import { formatNumber, parseNumber } from './numbers.js';
 import { LuaTable } from './table.js';
 import {
+  MAX_STRING_LENGTH,
   Box,
   Frame,
   HostFunction,
@@ -772,7 +773,14 @@ export class Interpreter {
     }
   }
 
+  /** A library function costs what its arguments weigh. One call on a huge string is not one step. */
   private invokeHost(callee: HostFunction, args: LuaValue[]): LuaValue[] {
+    let weight = 0;
+    for (const arg of args) {
+      if (typeof arg === 'string') weight += arg.length >> 6;
+      else if (arg instanceof LuaTable) weight += arg.length() >> 3;
+    }
+    if (weight > 0) this.spend(weight);
     this.activeHosts = 1;
     const results = callee.invoke(args);
     this.activeHosts = 0;
@@ -795,6 +803,12 @@ export class Interpreter {
     const number = toNumber(value);
     if (number === undefined) throw this.runtimeError(`'for' ${what} must be a number`);
     return number;
+  }
+
+  /** Counts work done outside the bytecode, so that it cannot dodge the interrupt. */
+  spend(steps: number): void {
+    this.budget -= steps;
+    if (this.budget <= 0) this.interrupt();
   }
 
   private interrupt(): void {
@@ -912,6 +926,7 @@ export class Interpreter {
       const left = stack[first + i];
       if (isStringLike(left) && isStringLike(result)) {
         result = toText(left) + toText(result);
+        if (result.length > MAX_STRING_LENGTH) throw new LuaError('not enough memory');
         continue;
       }
       const handler = this.metamethod(left, '__concat') ?? this.metamethod(result, '__concat');

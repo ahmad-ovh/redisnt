@@ -11,7 +11,7 @@ import type {
 } from '../storage/storageInterface.js';
 import type { RespValue } from '../resp/codec.js';
 import type { Directory } from './directory.js';
-import { outOfMemory } from './errors.js';
+import { outOfMemory, RedisError } from './errors.js';
 import { chestLock, Keyspace, keyLock, MissingResources, type CommitPlan } from './keyspace.js';
 
 /** Thrown by a blocking command that found nothing. The executor parks it until a key changes. */
@@ -48,6 +48,20 @@ type Seen = Map<string, { slots: DecodedSlot[]; writes: number }>;
 
 const CHEST_PREFIX = chestLock('');
 const ATTEMPTS = 3;
+/** A room holds less than this. Only asking for the same thing over and over gets here. */
+const MAX_REPLY_WEIGHT = 32 * 1024 * 1024;
+
+/** Roughly the bytes a reply takes in memory. Stops counting once it is too much. */
+function weigh(reply: RespValue): number {
+  if (typeof reply.value === 'string') return reply.value.length + 64;
+  if (!Array.isArray(reply.value)) return 64;
+  let total = 64;
+  for (const item of reply.value) {
+    total += Array.isArray(item) ? weigh(item[0]) + weigh(item[1]) : weigh(item);
+    if (total > MAX_REPLY_WEIGHT) break;
+  }
+  return total;
+}
 
 type Attempt = TransactionOutcome | { kind: 'missing'; resources: LockRequest };
 type Evaluation = Exclude<Attempt, { kind: 'done' }> | { kind: 'done'; result: BodyResult; plan: CommitPlan };
@@ -235,6 +249,7 @@ export class TransactionExecutor {
     const ks = new Keyspace(this.directory, this.blueprint, held, chests, this.nextRev, Date.now());
     try {
       const result = body(ks);
+      if (weigh(result.reply) > MAX_REPLY_WEIGHT) throw new RedisError('ERR the reply is too big, ask for less at once');
       return { kind: 'done', result, plan: ks.plan() };
     } catch (err) {
       if (err instanceof MissingResources) return { kind: 'missing', resources: err.resources };

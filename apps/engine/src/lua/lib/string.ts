@@ -1,3 +1,4 @@
+import { MAX_STRING_LENGTH } from '../value.js';
 import { ArgumentError, RaisedError } from '../errors.js';
 import { isStringLike, isTruthy, toText, type Interpreter } from '../interpreter.js';
 import { LuaTable } from '../table.js';
@@ -9,7 +10,7 @@ import { PatternMatcher } from './pattern.js';
 /** Characters that make a pattern more than plain text. */
 const PATTERN_SPECIALS = /[\^$*+?.([%-]/;
 
-const MAX_STRING_LENGTH = 2 ** 29 - 24;
+
 
 /** Creates the library and makes it available as methods on strings. */
 export function createStringLibrary(vm: Interpreter): LuaTable {
@@ -35,14 +36,14 @@ export function createStringLibrary(vm: Interpreter): LuaTable {
       // Redis refuses to load precompiled chunks, so there is nothing to do with one.
       throw new RaisedError('unable to dump given function');
     },
-    find: (args) => search(args, true),
+    find: (args) => search(vm, args, true),
     format: (args) => [format(args)],
-    gfind: gmatch,
-    gmatch,
+    gfind: (args) => gmatch(vm, args),
+    gmatch: (args) => gmatch(vm, args),
     gsub: (args) => substitute(vm, args),
     len: (args) => [checkString(args, 0).length],
     lower: (args) => [checkString(args, 0).replace(/[A-Z]+/g, (letters) => letters.toLowerCase())],
-    match: (args) => search(args, false),
+    match: (args) => search(vm, args, false),
     rep(args) {
       const text = checkString(args, 0);
       const count = Math.max(checkInt(args, 1), 0);
@@ -75,7 +76,7 @@ function absolutePosition(position: number, length: number): number {
 }
 
 /** `string.find` and `string.match`, which differ only in what they return. */
-function search(args: LuaValue[], isFind: boolean): LuaValue[] {
+function search(vm: Interpreter, args: LuaValue[], isFind: boolean): LuaValue[] {
   const text = checkString(args, 0);
   const pattern = checkString(args, 1);
   const start = Math.min(Math.max(absolutePosition(optionalInteger(args, 2, 1), text.length) - 1, 0), text.length);
@@ -86,7 +87,7 @@ function search(args: LuaValue[], isFind: boolean): LuaValue[] {
   }
 
   const isAnchored = pattern.startsWith('^');
-  const matcher = new PatternMatcher(text, pattern);
+  const matcher = new PatternMatcher(text, pattern, vm);
   for (let at = start; at <= text.length; at++) {
     const end = matcher.matchAt(at, isAnchored ? 1 : 0);
     if (end >= 0) {
@@ -97,13 +98,13 @@ function search(args: LuaValue[], isFind: boolean): LuaValue[] {
   return [undefined];
 }
 
-function gmatch(args: LuaValue[]): LuaValue[] {
+function gmatch(vm: Interpreter, args: LuaValue[]): LuaValue[] {
   const text = checkString(args, 0);
   const pattern = checkString(args, 1);
   let position = 0;
   const iterator = new HostFunction('gmatch_iterator', () => {
     // A leading '^' is not an anchor here; it would make no sense in a loop.
-    const matcher = new PatternMatcher(text, pattern);
+    const matcher = new PatternMatcher(text, pattern, vm);
     for (let at = position; at <= text.length; at++) {
       const end = matcher.matchAt(at, 0);
       if (end < 0) continue;
@@ -127,7 +128,7 @@ function substitute(vm: Interpreter, args: LuaValue[]): LuaValue[] {
   const limit = optionalInt(args, 3, text.length + 1);
 
   const isAnchored = pattern.startsWith('^');
-  const matcher = new PatternMatcher(text, pattern);
+  const matcher = new PatternMatcher(text, pattern, vm);
   let result = '';
   let at = 0;
   let count = 0;

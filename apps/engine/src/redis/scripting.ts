@@ -1,3 +1,4 @@
+import { memoryUsage } from './processStats.js';
 import {
   arrayTable,
   compile,
@@ -30,7 +31,9 @@ import { formatDouble, inInt64 } from './numbers.js';
 import { sha1hex } from './sha1.js';
 
 /** Redis lets a slow script run on and refuses other clients meanwhile. Here it is stopped and undone. */
-const MAX_RUN_MS = 5_000;
+/** Scripts hold up everyone, but never wait for a chest: those are read before the script runs. */
+const MAX_RUN_MS = 1_000;
+const MAX_HEAP_GROWTH = 512 * 1024 * 1024;
 const MAX_REPLY_DEPTH = 1_000;
 
 const SCRIPT_FLAGS = new Set(['no-writes', 'allow-oom', 'allow-stale', 'no-cluster', 'allow-cross-slot-keys']);
@@ -116,12 +119,14 @@ export class ScriptRunner {
   private current: ScriptRun | null = null;
   private protocol: RespVersion = 2;
   private deadline = 0;
+  private maxHeap = 0;
 
   constructor() {
     this.state = createState({
       globals: { redis: this.redisTable() },
       onInterrupt: () => {
         if (Date.now() > this.deadline) throw new ScriptTimeout();
+        if (memoryUsage().heapUsed > this.maxHeap) throw new ScriptTooBig();
       }
     });
   }
@@ -130,12 +135,13 @@ export class ScriptRunner {
     this.current = run;
     this.protocol = 2;
     this.deadline = Date.now() + MAX_RUN_MS;
+    this.maxHeap = memoryUsage().heapUsed + MAX_HEAP_GROWTH;
     this.state.resetRandom();
     this.state.setGlobal('KEYS', arrayTable(run.keys));
     this.state.setGlobal('ARGV', arrayTable(run.args));
     try {
       const [result] = this.state.call(script.chunk);
-      return toReply(result, this.protocol);
+      return toReply(result, this.protocol, this.state);
     } catch (err) {
       if (err instanceof LuaError) return respError(describeFailure(err, script.sha));
       throw err;
@@ -233,7 +239,13 @@ export class ScriptRunner {
 /** Not a LuaError, so a script cannot catch it with `pcall` and carry on. */
 export class ScriptTimeout extends HostAbort {
   constructor() {
-    super(`ERR Script ran longer than ${MAX_RUN_MS / 1000} seconds and was stopped. Nothing it did was kept.`);
+    super(`ERR Script ran longer than ${MAX_RUN_MS / 1000} second and was stopped. Nothing it did was kept.`);
+  }
+}
+
+export class ScriptTooBig extends HostAbort {
+  constructor() {
+    super('ERR Script used too much memory and was stopped. Nothing it did was kept.');
   }
 }
 
@@ -310,9 +322,10 @@ function toLua(reply: RespValue, protocol: RespVersion): LuaValue {
 
 const oneLine = (text: string): string => text.replace(/[\r\n]/g, ' ');
 
-function toReply(value: LuaValue, protocol: RespVersion, depth = 0): RespValue {
+function toReply(value: LuaValue, protocol: RespVersion, meter: Pick<LuaState, 'spend'>, depth = 0): RespValue {
+  meter.spend(1);
   if (depth > MAX_REPLY_DEPTH) return respError('ERR reached lua stack limit');
-  const convert = (inner: LuaValue): RespValue => toReply(inner, protocol, depth + 1);
+  const convert = (inner: LuaValue): RespValue => toReply(inner, protocol, meter, depth + 1);
   if (typeof value === 'string') return respBulk(value);
   if (typeof value === 'number') return respInt(toInteger(value));
   if (typeof value === 'boolean') {

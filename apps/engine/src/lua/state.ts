@@ -40,8 +40,8 @@ export class LuaState {
       table: createTableLibrary(this.vm),
       math: createMathLibrary(this.random),
       coroutine: createCoroutineLibrary(this.vm),
-      cjson: createCjsonLibrary(),
-      cmsgpack: createCmsgpackLibrary(),
+      cjson: createCjsonLibrary(this.vm),
+      cmsgpack: createCmsgpackLibrary(this.vm),
       bit: createBitLibrary(),
       struct: createStructLibrary(),
       ...options.globals
@@ -61,6 +61,11 @@ export class LuaState {
     if (isValue) return this.vm.call(target as LuaValue, args);
     if ('proto' in target) return this.vm.call(new LuaClosure(target.proto, [], this.vm.globals), args);
     return this.vm.call(target, args);
+  }
+
+  /** Counts work the host does on a script's values towards the interrupt. */
+  spend(steps: number): void {
+    this.vm.spend(steps);
   }
 
   /** Sets a global from the host, bypassing the protection that applies to scripts. */

@@ -137,3 +137,6 @@ export function typeName(value: LuaValue): string {
   if (value instanceof LuaUserdata) return 'userdata';
   return 'table';
 }
+
+/** Far more than any value in the store, and small enough that no single call on a string takes long. */
+export const MAX_STRING_LENGTH = 2 ** 24;

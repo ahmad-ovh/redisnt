@@ -1,3 +1,4 @@
+import type { Meter } from './args.js';
 import { ArgumentError, RaisedError } from '../errors.js';
 import { formatGeneral, parseNumber } from '../numbers.js';
 import { LuaTable } from '../table.js';
@@ -24,7 +25,7 @@ interface Config {
  * lua-cjson 2.1.0, as bundled with Redis. Every instance made by `cjson.new` has its own
  * settings; calling a setter without arguments reads the current value.
  */
-export function createCjsonLibrary(): LuaTable {
+export function createCjsonLibrary(meter: Meter): LuaTable {
   const config: Config = {
     sparseConvert: false,
     sparseRatio: 2,
@@ -40,7 +41,7 @@ export function createCjsonLibrary(): LuaTable {
   const library = createLibrary({
     encode(args) {
       if (args.length !== 1) throw new ArgumentError(1, 'expected 1 argument');
-      return [new Encoder(config).encode(args[0], 0)];
+      return [new Encoder(config, meter).encode(args[0], 0)];
     },
     decode(args) {
       if (args.length !== 1) throw new ArgumentError(1, 'expected 1 argument');
@@ -82,7 +83,7 @@ export function createCjsonLibrary(): LuaTable {
       limitArguments(args, 1);
       return [(config.decodeInvalidNumbers = booleanSetting(args, 0, config.decodeInvalidNumbers))];
     },
-    new: () => [createCjsonLibrary()]
+    new: () => [createCjsonLibrary(meter)]
   });
   library.set('null', NULL_POINTER);
   library.set('_NAME', 'cjson');
@@ -126,9 +127,10 @@ function quote(text: string): string {
 }
 
 class Encoder {
-  constructor(private readonly config: Config) {}
+  constructor(private readonly config: Config, private readonly meter: Meter) {}
 
   encode(value: LuaValue, depth: number): string {
+    this.meter.spend(typeof value === 'string' ? 1 + (value.length >> 6) : 1);
     if (value === undefined || value === NULL_POINTER) return 'null';
     if (typeof value === 'string') return quote(value);
     if (typeof value === 'number') return this.number(value);

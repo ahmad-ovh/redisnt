@@ -1,3 +1,4 @@
+import type { Meter } from './args.js';
 import { ArgumentError, RaisedError } from '../errors.js';
 import { toInt64 } from '../numbers.js';
 import { LuaTable } from '../table.js';
@@ -11,11 +12,11 @@ const MAX_NESTING = 16;
 const byte = (code: number) => String.fromCharCode(code);
 
 /** Salvatore Sanfilippo's lua-cmsgpack, as bundled with Redis. */
-export function createCmsgpackLibrary(): LuaTable {
+export function createCmsgpackLibrary(meter: Meter): LuaTable {
   const library = createLibrary({
     pack(args) {
       if (args.length === 0) throw new ArgumentError(0, 'MessagePack pack needs input.');
-      return [args.map((value) => encode(value, 0)).join('')];
+      return [args.map((value) => encode(value, 0, meter)).join('')];
     },
     unpack: (args) => unpack(checkString(args, 0), 0, 0),
     unpack_one: (args) => unpack(checkString(args, 0), 1, optionalInteger(args, 1, 0)),
@@ -28,11 +29,12 @@ export function createCmsgpackLibrary(): LuaTable {
   return library;
 }
 
-function encode(value: LuaValue, depth: number): string {
+function encode(value: LuaValue, depth: number, meter: Meter): string {
+  meter.spend(typeof value === 'string' ? 1 + (value.length >> 6) : 1);
   if (typeof value === 'string') return encodeLength(value.length, STRING_PREFIXES) + value;
   if (typeof value === 'number') return encodeNumber(value);
   if (typeof value === 'boolean') return byte(value ? 0xc3 : 0xc2);
-  if (value instanceof LuaTable && depth < MAX_NESTING) return encodeTable(value, depth);
+  if (value instanceof LuaTable && depth < MAX_NESTING) return encodeTable(value, depth, meter);
   return byte(0xc0);
 }
 
@@ -67,13 +69,13 @@ function encodeNumber(n: number): string {
   return byte(code) + encodeInteger(BigInt(n), size);
 }
 
-function encodeTable(table: LuaTable, depth: number): string {
+function encodeTable(table: LuaTable, depth: number, meter: Meter): string {
   const entries = [...table.entries()];
   if (isSequence(entries)) {
     const items = table.toArray();
-    return encodeLength(items.length, ARRAY_PREFIXES) + items.map((item) => encode(item, depth + 1)).join('');
+    return encodeLength(items.length, ARRAY_PREFIXES) + items.map((item) => encode(item, depth + 1, meter)).join('');
   }
-  const pairs = entries.map(([key, value]) => encode(key, depth + 1) + encode(value, depth + 1));
+  const pairs = entries.map(([key, value]) => encode(key, depth + 1, meter) + encode(value, depth + 1, meter));
   return encodeLength(pairs.length, MAP_PREFIXES) + pairs.join('');
 }
 
