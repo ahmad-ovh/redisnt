@@ -694,7 +694,7 @@ export function PlaygroundApp() {
                 : 'text-[#8f867b] hover:text-[#e7e0d6]'
             }`}
           >
-            Point X
+            Side view
           </button>
           <button
             type="button"
@@ -708,7 +708,7 @@ export function PlaygroundApp() {
                 : 'text-[#8f867b] hover:text-[#e7e0d6]'
             }`}
           >
-            Top
+            Top view
           </button>
         </div>
 
