@@ -50,7 +50,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       clip: '/images/onboarding/workers-warehouse',
       clipAlt: 'Steve, Kai and Ari each run to a chest, store an item and come back for more',
       flow: ['Click Save / Demo', '3 Bots fan out', 'Real lids open & save'],
-      footnote: 'Every footstep, chest creak, and lid opening is a bot doing the actual work, never a canned animation.'
+      footnote: 'Every footstep, chest creak, and lid opening is a bot doing the actual work.'
     },
     {
       eyebrow: '03 · UNKILLABLE (BY MINECRAFT RULES)',
