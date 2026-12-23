@@ -82,7 +82,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
     {
       eyebrow: '03 · PROVABLE COLD RECONSTRUCTION',
       title: 'In-memory index is disposable. World is truth.',
-      body: 'Hit ⋯ → Reconstruct from Minecraft (or hard-kill apps/engine) anytime. Workers scan all 14 containers in parallel, read the Filled Map manifest in meta-0, and rebuild every key, collection, overflow book, and TTL directly from Minecraft.',
+      body: 'Pick Reconstruct from Minecraft in the menu (or hard-kill apps/engine) anytime. Workers scan all 14 containers in parallel, read the Filled Map manifest in meta-0, and rebuild every key, collection, overflow book, and TTL directly from Minecraft.',
       image: '/images/onboarding/cold-recovery.jpg',
       imageAlt: '3D render of open Minecraft containers reconstructing database state',
       flow: ['Cold Empty Boot', '14-Container Scan', 'Zero Data Loss'],

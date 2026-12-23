@@ -1,10 +1,9 @@
 'use client';
 
 import React from 'react';
-import { Play, Stop } from '@phosphor-icons/react';
+import { Stop } from '@phosphor-icons/react';
 import { GRAND_TOUR, SHOWCASES, type Showcase } from '@/lib/showcases';
 import type { ShowcaseProgress } from '@/lib/useShowcase';
-import { ItemPixelIcon } from './ItemPixelIcon';
 
 interface ShowcaseMenuProps {
   disabled: boolean;
@@ -21,7 +20,7 @@ export function ShowcaseMenu({ disabled, onPlay }: ShowcaseMenuProps) {
         onClick={() => onPlay(GRAND_TOUR)}
         className="flex w-full items-center gap-3 rounded-lg bg-red-500 px-3 py-2.5 text-left text-white transition hover:bg-red-400 disabled:opacity-40"
       >
-        <Play className="h-5 w-5 shrink-0" weight="fill" />
+        <GRAND_TOUR.icon className="h-5 w-5 shrink-0" weight="fill" />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">{GRAND_TOUR.title}</span>
           <span className="block text-xs text-white/85">{GRAND_TOUR.blurb}</span>
@@ -38,8 +37,8 @@ export function ShowcaseMenu({ disabled, onPlay }: ShowcaseMenuProps) {
             onClick={() => onPlay(showcase)}
             className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.07] disabled:opacity-40"
           >
-            <span className="mc-slot flex h-10 w-10 shrink-0 items-center justify-center rounded-md">
-              <ItemPixelIcon itemName={showcase.icon} size={26} />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.07] text-red-400">
+              <showcase.icon className="h-5 w-5" weight="duotone" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-2">

@@ -1,4 +1,16 @@
-import type { ItemVisualKind, KeyRecordSummary } from '@redisnt/shared';
+import {
+  BookOpenText,
+  Brain,
+  Coins,
+  LockKey,
+  Play,
+  Shapes,
+  Timer,
+  TreasureChest,
+  UsersThree,
+  type Icon
+} from '@phosphor-icons/react';
+import type { KeyRecordSummary } from '@redisnt/shared';
 import type { CameraMode } from '@/components/Warehouse3DView';
 
 /** What the previous steps produced, for captions that quote real results. */
@@ -25,7 +37,7 @@ export interface Showcase {
   id: string;
   title: string;
   blurb: string;
-  icon: ItemVisualKind;
+  icon: Icon;
   duration: string;
   steps: ShowcaseStep[];
 }
@@ -43,7 +55,7 @@ const squad: Showcase = {
   id: 'squad',
   title: 'Six records at once',
   blurb: 'Three bots split up and hit six chests',
-  icon: 'paper',
+  icon: UsersThree,
   duration: '7 s',
   steps: [
     {
@@ -63,7 +75,7 @@ const types: Showcase = {
   id: 'types',
   title: 'Every kind of data',
   blurb: 'Text, lists, profiles and tags, each a different item',
-  icon: 'amethyst_shard',
+  icon: Shapes,
   duration: '13 s',
   steps: [
     // Start the list fresh so replaying never fills the chest.
@@ -85,7 +97,7 @@ const inside: Showcase = {
   id: 'inside',
   title: 'Look inside a chest',
   blurb: 'Save a secret, then find it as an item',
-  icon: 'name_tag',
+  icon: TreasureChest,
   duration: '14 s',
   steps: [
     { say: 'Saving a secret. A bot has to carry it over.', camera: 'point_x', run: ['SET secret "the diamonds are under the stairs"'] },
@@ -99,7 +111,7 @@ const gold: Showcase = {
   id: 'gold',
   title: 'Count in gold',
   blurb: 'Every +1 drops another nugget on the stack',
-  icon: 'gold_nugget',
+  icon: Coins,
   duration: '7 s',
   steps: [
     { say: 'Every +1 adds a gold nugget to the stack.', camera: 'point_x', run: ['INCR gold'], holdMs: 200 },
@@ -117,7 +129,7 @@ const race: Showcase = {
   id: 'race',
   title: 'Three bots, one chest',
   blurb: 'They all want it at once. Nobody loses data',
-  icon: 'emerald',
+  icon: LockKey,
   duration: '10 s',
   steps: [
     {
@@ -140,7 +152,7 @@ const book: Showcase = {
   id: 'book',
   title: 'Too big for paper',
   blurb: 'A long text gets written into an actual book',
-  icon: 'writable_book',
+  icon: BookOpenText,
   duration: '12 s',
   steps: [
     { say: `${DIARY.length.toLocaleString('en')} characters won't fit on one piece of paper.`, camera: 'point_x', run: [`SET diary "${DIARY}"`] },
@@ -153,7 +165,7 @@ const fuse: Showcase = {
   id: 'fuse',
   title: 'Self-destructing data',
   blurb: 'A record that deletes itself after 6 seconds',
-  icon: 'clock',
+  icon: Timer,
   duration: '14 s',
   steps: [
     { say: 'This record gets a 6 second fuse.', camera: 'point_x', run: ['SET fuse "read me quickly" EX 6'], holdMs: 200 },
@@ -170,7 +182,7 @@ const memory: Showcase = {
   id: 'memory',
   title: 'Wipe its memory',
   blurb: 'Delete everything it knows. Watch it recover',
-  icon: 'filled_map',
+  icon: Brain,
   duration: '17 s',
   steps: [
     {
@@ -198,7 +210,7 @@ export const GRAND_TOUR: Showcase = {
   id: 'tour',
   title: 'Take the full tour',
   blurb: 'The best of it in under a minute. Sit back and watch',
-  icon: 'compass',
+  icon: Play,
   duration: '45 s',
   steps: [...squad.steps, ...types.steps, ...race.steps, ...memory.steps.slice(1)]
 };

@@ -4,8 +4,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { CommandTrace, OperationEvent, WorkerSnapshot } from '@redisnt/shared';
 import {
   ArrowElbowDownLeft,
+  ArrowRight,
   CaretDown,
+  CaretRight,
   CaretUp,
+  Check,
   Info,
   Sparkle,
   Terminal,
@@ -404,7 +407,7 @@ export function CommandDock({
               }}
               className="flex items-center gap-1.5 px-4 py-3"
             >
-              <span className="font-mono text-sm font-semibold text-red-400">&gt;</span>
+              <CaretRight className="h-4 w-4 shrink-0 text-red-400" weight="bold" />
               <input
                 ref={cliInputRef}
                 type="text"
@@ -493,13 +496,18 @@ export function CommandDock({
           ) : latestTrace ? (
             <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] bg-black/25 px-4 py-2 font-mono text-[11px]">
               <div className="flex min-w-0 items-center gap-2">
-                <span className={latestTrace.ok ? 'text-emerald-400' : 'text-red-400'}>
-                  {latestTrace.ok ? '✓' : '✕'}
-                </span>
+                {latestTrace.ok ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" weight="bold" />
+                ) : (
+                  <X className="h-3.5 w-3.5 shrink-0 text-red-400" weight="bold" />
+                )}
                 {mode === 'simple' && (
-                  <span className="hidden max-w-[45%] shrink-0 truncate text-[#8f867b] md:inline">
-                    {shortCommand(latestTrace.rawCommand)} →
-                  </span>
+                  <>
+                    <span className="hidden max-w-[45%] shrink-0 truncate text-[#8f867b] md:inline">
+                      {shortCommand(latestTrace.rawCommand)}
+                    </span>
+                    <ArrowRight className="hidden h-3 w-3 shrink-0 text-[#8f867b] md:block" weight="bold" />
+                  </>
                 )}
                 <span className="truncate text-[#e7e0d6]">
                   {latestTrace.formattedResult.replace(/\n/g, ' · ')}
