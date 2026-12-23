@@ -55,7 +55,7 @@ Wait until you see `Done (...)! For help, type "help"`.
 Open two new terminals in the repo root:
 
 ```bash
-# Terminal 2 — Node.js Engine (:4000 HTTP/WS, :6379 TCP RESP2)
+# Terminal 2 — Node.js Engine (:4000 HTTP/WS, :6379 TCP RESP2 and RESP3)
 npm run dev:engine
 ```
 
@@ -69,7 +69,7 @@ npm run dev:web
 ## 5. Try the Live Experience
 
 1. Visit **http://localhost:3000** and click **Build My Database**.
-2. Pick **I don't know Redis** (plain-English controls + visual tour) or **I know Redis** (raw RESP2 CLI) while Steve, Kai & Ari fly in and construct your warehouse live behind the card.
+2. Pick **I don't know Redis** (plain-English controls + visual tour) or **I know Redis** (raw Redis CLI) while Steve, Kai & Ari fly in and construct your warehouse live behind the card.
 3. Press **Take the full tour**, or run a multi-key write (`MSET a 1 b 2 c 3`), and watch all three bots walk around each other to open three separate chests in parallel.
 4. Click any 3D chest or barrel to inspect the real Minecraft items inside.
 5. Prove cold restart recovery:
@@ -80,7 +80,7 @@ npm run dev:web
 
 ## 6. Run the Automated Live E2E & Cold-Restart Suite
 
-With PaperMC 1.20.4 running, verify every Redis command, parallel `MSET`, Book & Quill overflow, TCP `6379` RESP2, and a full kill/restart recovery automatically:
+With PaperMC 1.20.4 running, verify every Redis command, parallel `MSET`, Book & Quill overflow, TCP `6379`, and a full kill/restart recovery automatically:
 
 ```bash
 npm run test:e2e

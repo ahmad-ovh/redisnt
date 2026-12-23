@@ -4,92 +4,55 @@
 
 # Redis Command Reference
 
-Redisn't speaks real **RESP2** (`apps/engine/src/resp/codec.ts`) — whether you type in the web **CLI**, use the plain-English **Simple** dock, or connect `redis-cli` straight to local port `6379`. Every read and write physically dispatches Mineflayer workers to the corresponding Minecraft chest or barrel.
+Redisn't implements 210 of the 240 commands of Redis 7.0, over RESP2 and RESP3. Syntax, replies and error messages follow Redis 7.0.15, so the [official documentation](https://redis.io/docs/latest/commands/) applies. This page lists what exists, what does not, and where chests make a difference.
 
----
+## Supported
 
-## Server & Protocol
-
-| Command | Syntax | What Happens |
+| Group | Item in the chest | Commands |
 | :--- | :--- | :--- |
-| `PING` | `PING [message]` | Returns `+PONG` or echoes `message` |
-| `ECHO` | `ECHO message` | Returns bulk string `message` |
-| `INFO` | `INFO` | Returns engine version, PaperMC backend, region coords, live workers, keyspace & cold reconstruction count |
-| `DBSIZE` | `DBSIZE` | Returns number of live (non-expired) keys |
+| **Strings and counters** | `paper`, or `gold_nugget` for whole numbers | `APPEND`, `DECR`, `DECRBY`, `GET`, `GETDEL`, `GETEX`, `GETRANGE`, `GETSET`, `INCR`, `INCRBY`, `INCRBYFLOAT`, `LCS`, `MGET`, `MSET`, `MSETNX`, `PSETEX`, `SET`, `SETEX`, `SETNX`, `SETRANGE`, `STRLEN`, `SUBSTR` |
+| **Bitmaps** | stored as strings | `BITCOUNT`, `BITFIELD`, `BITFIELD_RO`, `BITOP`, `BITPOS`, `GETBIT`, `SETBIT` |
+| **HyperLogLog** | stored as strings, byte for byte like Redis | `PFADD`, `PFCOUNT`, `PFMERGE` |
+| **Lists** | `emerald` | `BLMOVE`, `BLMPOP`, `BLPOP`, `BRPOP`, `BRPOPLPUSH`, `LINDEX`, `LINSERT`, `LLEN`, `LMOVE`, `LMPOP`, `LPOP`, `LPOS`, `LPUSH`, `LPUSHX`, `LRANGE`, `LREM`, `LSET`, `LTRIM`, `RPOP`, `RPOPLPUSH`, `RPUSH`, `RPUSHX` |
+| **Hashes** | `name_tag` | `HDEL`, `HEXISTS`, `HGET`, `HGETALL`, `HINCRBY`, `HINCRBYFLOAT`, `HKEYS`, `HLEN`, `HMGET`, `HMSET`, `HRANDFIELD`, `HSCAN`, `HSET`, `HSETNX`, `HSTRLEN`, `HVALS` |
+| **Sets** | `amethyst_shard` | `SADD`, `SCARD`, `SDIFF`, `SDIFFSTORE`, `SINTER`, `SINTERCARD`, `SINTERSTORE`, `SISMEMBER`, `SMEMBERS`, `SMISMEMBER`, `SMOVE`, `SPOP`, `SRANDMEMBER`, `SREM`, `SSCAN`, `SUNION`, `SUNIONSTORE` |
+| **Sorted sets** | `experience_bottle` | `BZMPOP`, `BZPOPMAX`, `BZPOPMIN`, `ZADD`, `ZCARD`, `ZCOUNT`, `ZDIFF`, `ZDIFFSTORE`, `ZINCRBY`, `ZINTER`, `ZINTERCARD`, `ZINTERSTORE`, `ZLEXCOUNT`, `ZMPOP`, `ZMSCORE`, `ZPOPMAX`, `ZPOPMIN`, `ZRANDMEMBER`, `ZRANGE`, `ZRANGEBYLEX`, `ZRANGEBYSCORE`, `ZRANGESTORE`, `ZRANK`, `ZREM`, `ZREMRANGEBYLEX`, `ZREMRANGEBYRANK`, `ZREMRANGEBYSCORE`, `ZREVRANGE`, `ZREVRANGEBYLEX`, `ZREVRANGEBYSCORE`, `ZREVRANK`, `ZSCAN`, `ZSCORE`, `ZUNION`, `ZUNIONSTORE` |
+| **Geo** | stored as sorted sets | `GEOADD`, `GEODIST`, `GEOHASH`, `GEOPOS`, `GEORADIUS`, `GEORADIUSBYMEMBER`, `GEORADIUSBYMEMBER_RO`, `GEORADIUS_RO`, `GEOSEARCH`, `GEOSEARCHSTORE` |
+| **Streams** | `echo_shard` | `XACK`, `XADD`, `XAUTOCLAIM`, `XCLAIM`, `XDEL`, `XGROUP`, `XINFO`, `XLEN`, `XPENDING`, `XRANGE`, `XREAD`, `XREADGROUP`, `XREVRANGE`, `XSETID`, `XTRIM` |
+| **Keys and expiry** |  | `COPY`, `DEL`, `EXISTS`, `EXPIRE`, `EXPIREAT`, `EXPIRETIME`, `KEYS`, `MOVE`, `OBJECT`, `PERSIST`, `PEXPIRE`, `PEXPIREAT`, `PEXPIRETIME`, `PTTL`, `RANDOMKEY`, `RENAME`, `RENAMENX`, `SCAN`, `SORT`, `SORT_RO`, `TOUCH`, `TTL`, `TYPE`, `UNLINK`, `WAIT` |
+| **Transactions** |  | `DISCARD`, `EXEC`, `MULTI`, `UNWATCH`, `WATCH` |
+| **Scripting** |  | `EVAL`, `EVALSHA`, `EVALSHA_RO`, `EVAL_RO`, `SCRIPT`, `FUNCTION` (LIST and FLUSH only) |
+| **Pub/Sub** |  | `PSUBSCRIBE`, `PUBLISH`, `PUBSUB`, `PUNSUBSCRIBE`, `SUBSCRIBE`, `UNSUBSCRIBE` |
+| **Connection and server** |  | `AUTH`, `BGSAVE`, `CLIENT`, `COMMAND`, `CONFIG`, `DBSIZE`, `ECHO`, `FLUSHALL`, `FLUSHDB`, `HELLO`, `INFO`, `LASTSAVE`, `MEMORY` (USAGE only), `MONITOR`, `PING`, `QUIT`, `RESET`, `ROLE`, `SAVE`, `SELECT`, `TIME` |
 
----
+Blocking commands really block, `WATCH` really watches, and Lua scripts run in an interpreter written for this project (Lua 5.1, with `cjson`, `cmsgpack`, `struct` and `bit`).
 
-## Keys & Expiration
+## Not supported
 
-| Command | Syntax | Physical Minecraft Behavior |
-| :--- | :--- | :--- |
-| `DEL` | `DEL key [key ...]` | Worker walks to the key's container (and `overflow-0` if linked) and withdraws all matching slots |
-| `EXISTS` | `EXISTS key [key ...]` | Returns count of live keys |
-| `KEYS` | `KEYS pattern` | Glob matches (`*`, `?`, `[abc]`) against the reconstructed key directory |
-| `TYPE` | `TYPE key` | Returns `string`, `list`, `hash`, `set`, or `none` |
-| `EXPIRE` | `EXPIRE key seconds` | Updates the `exp` timestamp physically inside the item's NBT lore |
-| `TTL` / `PTTL` | `TTL key` / `PTTL key` | Returns `-2` (missing), `-1` (no expiry), or remaining seconds / milliseconds |
-
----
-
-## Strings & Counters (`paper`, `gold_nugget`, or `writable_book`)
-
-| Command | Syntax | Physical Minecraft Behavior |
-| :--- | :--- | :--- |
-| `SET` | `SET key value [EX s \| PX ms] [NX \| XX]` | Stores `paper` (string), `gold_nugget` (integer), or `compass` + `writable_book` (> 3 KB overflow) |
-| `GET` | `GET key` | Physically sends a worker to open `bucket-N` (and `overflow-0` if linked) and read the item NBT |
-| `MSET` | `MSET k1 v1 k2 v2 ...` | **Fans writes out in parallel across all 3 workers** whenever keys hash to different chests |
-| `MGET` | `MGET k1 k2 ...` | Reads keys in parallel across containers |
-| `INCR` / `DECR` | `INCR key` / `DECR key` | Atomically updates the integer and physically grows/shrinks the `gold_nugget` stack count (preserving TTL) |
-
----
-
-## Lists (`emerald` items in `list-0` / `list-1`)
-
-| Command | Syntax | Description |
-| :--- | :--- | :--- |
-| `LPUSH` / `RPUSH` | `LPUSH key val [val ...]` | Inserts one Emerald per value at head (`minSeq - 1`) or tail (`maxSeq + 1`) |
-| `LPOP` / `RPOP` | `LPOP key [count]` | Physically withdraws lowest-seq or highest-seq Emerald(s) |
-| `LRANGE` | `LRANGE key start stop` | Physically inspects the list chest, sorts by `seq`, supports negative indices (`0 -1`) |
-| `LLEN` | `LLEN key` | Physically counts live list emeralds for `key` |
-
----
-
-## Hashes (`name_tag` items inside `hash-0` / `hash-1` Barrels)
-
-| Command | Syntax | Description |
-| :--- | :--- | :--- |
-| `HSET` | `HSET key field val [field val ...]` | Stores or updates one Name Tag per field inside a wooden Hash Barrel; returns newly added count |
-| `HGET` | `HGET key field` | Physically opens the barrel and reads `field` |
-| `HDEL` | `HDEL key field [field ...]` | Withdraws matching field Name Tags |
-| `HGETALL` | `HGETALL key` | Returns alternating `[field, value, ...]` pairs straight from the barrel |
-| `HKEYS` | `HKEYS key` | Returns all field names stored for `key` |
-
----
-
-## Sets (`amethyst_shard` items in `set-0` / `set-1`)
-
-| Command | Syntax | Description |
-| :--- | :--- | :--- |
-| `SADD` | `SADD key member [member ...]` | Places one Amethyst Shard per unique member; ignores duplicates |
-| `SREM` | `SREM key member [member ...]` | Withdraws matching shards |
-| `SMEMBERS` | `SMEMBERS key` | Physically reads and returns sorted set members |
-| `SISMEMBER` | `SISMEMBER key member` | Returns `1` if present, `0` otherwise |
-| `SCARD` | `SCARD key` | Returns unique member count |
-
----
-
-## Transactions
-
-| Command | Description |
+| Missing | Why it matters |
 | :--- | :--- |
-| `MULTI` | Enters transaction queueing mode (`+QUEUED` for subsequent commands) |
-| `EXEC` | Runs all queued commands sequentially against Minecraft and returns a RESP array of results |
-| `DISCARD` | Cancels the queued transaction |
+| `DUMP`, `RESTORE`, `MIGRATE` | No RDB format, so keys cannot be moved to or from another Redis this way |
+| `FCALL`, `FUNCTION LOAD` | Redis Functions. Use `EVAL` |
+| Databases other than 0, `SWAPDB` | `SELECT 0` works, `SELECT 1` is an error |
+| Keyspace notifications | `CONFIG SET notify-keyspace-events` is refused |
+| Client-side caching (`CLIENT TRACKING`), `CLIENT PAUSE` | |
+| `SSUBSCRIBE`, `SPUBLISH`, `SUNSUBSCRIBE` | Sharded pub/sub belongs to clusters |
+| Replication, cluster, modules, `ACL`, `SLOWLOG`, `LATENCY`, `DEBUG`, `SHUTDOWN` | Server administration |
 
----
+## Where chests make a difference
 
-## Faithful Redis vs. Minecraft Reality
+* **Speed.** A bot walks to a chest for every command that touches data. See the numbers in the [README](../README.md#honest-numbers--trade-offs).
+* **Room.** A room is full after a few thousand items. Writes then fail with an `OOM` error, as in a Redis that has reached `maxmemory`. Nothing is evicted.
+* **Size.** One string, field or element can be up to 256 KB.
+* **Scripts** are stopped after 1 second, or when they use too much memory, and nothing they did is kept. Redis would keep them running and answer `BUSY`.
+* **Replies** above about 32 MB are refused, and `SRANDMEMBER`, `HRANDFIELD` and `ZRANDMEMBER` return at most 100,000 repeated members. Redis would try.
+* **`OBJECT ENCODING`** tells what Redis would use for a fresh value. A short string that was changed by `APPEND` or `SETRANGE` says `embstr` or `int` where Redis says `raw`.
+* **`OBJECT IDLETIME`** is always 0, because chests do not record when they were last opened.
 
-* **Faithful to Redis:** RESP2 wire encoding, `WRONGTYPE` errors, `SET` `EX`/`PX`/`NX`/`XX`, `INCR` TTL preservation, `LPUSH` multi-arg ordering, `LRANGE` negative ranges, `HSET` new-field counts, `MULTI`/`EXEC`/`DISCARD`.
-* **Adapted for Minecraft:** 27-slot ceiling per standard chest/barrel, per-container mutex locking instead of single-threaded RAM execution, lazy TTL cleanup on read/recovery, and Minecraft region `.mca` persistence instead of RDB/AOF files.
+## What happens in the room
+
+1. The engine locks the keys and chests a command needs. Transactions and scripts get all of theirs before anything is written.
+2. Bots open those chests and read the items.
+3. The command runs on what they read.
+4. If more than one item changes, a bot first puts a book with the full plan into the journal barrel. That is the moment the command counts.
+5. Bots move the items, and the book is taken out again. After a crash, any book still in the barrel is carried out to the end.

@@ -24,7 +24,7 @@
 ---
 
 > **Zero Minecraft plugins. Zero mods. Zero hidden database behind the curtain.**
-> Kill the Node.js engine, boot it back up with empty RAM, and Steve, Kai & Ari literally walk around the room, open all 14 chests and barrels, and reconstruct 100% of your database directly from the Minecraft world.
+> Kill the Node.js engine, boot it back up with empty RAM, and Steve, Kai & Ari literally walk around the room, open all 19 chests and barrels, and reconstruct 100% of your database directly from the Minecraft world.
 
 <p align="center">
   <img src="docs/assets/playground-live.jpg" alt="Redisn't live 3D web playground with Steve, Kai, and Ari standing inside the open-wall Minecraft warehouse" width="100%" />
@@ -39,8 +39,8 @@ Inspired by the [CodeCrafters Redis challenge](https://app.codecrafters.io/cours
 ```mermaid
 flowchart LR
     U["Browser / redis-cli"] -->|"HTTPS / WSS"| W["Next.js 3D Studio<br/>(apps/web · Vercel)"]
-    U -->|"TCP :6379 (RESP2)"| E
-    W -->|"Live Events & Commands"| E["Node.js Redis Engine<br/>(apps/engine · VPS)<br/>RESP2 · Locks · A* Workers"]
+    U -->|"TCP :6379 (RESP2/3)"| E
+    W -->|"Live Events & Commands"| E["Node.js Redis Engine<br/>(apps/engine · VPS)<br/>Transactions · Journal · A* Workers"]
     E -->|"Mineflayer Protocol<br/>(Steve · Kai · Ari)"| M["PaperMC / Vanilla 1.20.4<br/>(Zero Plugins)<br/>Chests · Barrels · Item NBT"]
 ```
 
@@ -48,14 +48,14 @@ flowchart LR
 | :--- | :--- | :---: |
 | **Minecraft 1.20.4 (Zero Plugins)** | Stores every room, chest, barrel, and item NBT record in world region files. | **YES** |
 | **Mineflayer Workers (`Steve`, `Kai`, `Ari`)** | Connect as real Creative players, fly in to lay the floor, walk across aisles with collision avoidance, open lids, and move items via vanilla `WindowClick` packets. | Reads & writes MC |
-| **Node.js Engine (`apps/engine`)** | Parses real RESP2 frames, runs Redis semantics, holds per-chest mutex locks, and keeps a disposable runtime index rebuilt from Minecraft on boot. | **NO** |
-| **3D Studio (`apps/web`)** | Renders real block placements, real 20 Hz worker footsteps, real chest opens, and decoded slots — with both a plain-English **Simple** mode and a raw **RESP2 CLI**. | **NO** |
+| **Node.js Engine (`apps/engine`)** | Speaks RESP2 and RESP3, runs every command as a transaction, writes a journal book into a barrel before big changes, and keeps a disposable runtime index rebuilt from Minecraft on boot. | **NO** |
+| **3D Studio (`apps/web`)** | Renders real block placements, real 20 Hz worker footsteps, real chest opens, and decoded slots — with both a plain-English **Simple** mode and a raw **Redis CLI**. | **NO** |
 
 ---
 
 ## What Your Data Looks Like Inside Minecraft
 
-No boring wall of identical books. Every Redis structure maps to visually distinct vanilla 1.20.4 containers and items using readable `display.Name` + `display.Lore` NBT (`writable_book` is reserved strictly for values over 3 KB):
+No boring wall of identical books. Every Redis structure maps to visually distinct vanilla 1.20.4 containers and items using readable `display.Name` + `display.Lore` NBT (`writable_book` is reserved for values over 3 KB):
 
 | Redis Type | Physical Container | Minecraft Item | Visual Twist |
 | :--- | :--- | :--- | :--- |
@@ -65,7 +65,12 @@ No boring wall of identical books. Every Redis structure maps to visually distin
 | **List** | `list-0..1` (Chests) | `emerald` | One Emerald per element with monotonic `seq` ordering |
 | **Hash** | `hash-0..1` (**Barrels**) | `name_tag` | Wooden barrels holding one Name Tag per `field → value` |
 | **Set** | `set-0..1` (Chests) | `amethyst_shard` | One Amethyst Shard per unique member |
+| **Sorted set / Geo** | `zset-0..1` (Barrels, up on a shelf) | `experience_bottle` | Score and member on the bottle |
+| **Stream** | `stream-0..1` (Barrels, up on a shelf) | `echo_shard` | Entries, consumer groups and what is still pending |
+| **Journal** | one barrel on the north wall | `written_book` | Holds the full change until every item is in place |
 | **DB Manifest** | `meta-0` (Chest) | `filled_map` | Database ID, region index, expiry & schema version |
+
+Big keys pack up to 64 elements into one item, and a chest that fills up gets **shulker boxes** inside it.
 
 ---
 
@@ -93,7 +98,7 @@ Now launch the three pieces in separate terminals:
 # Terminal 1 — Downloads & runs local PaperMC 1.20.4 (zero plugins, online-mode=false)
 npm run mc:start
 
-# Terminal 2 — RESP2 Engine + Mineflayer Worker Pool (:4000 HTTP/WS, :6379 TCP)
+# Terminal 2 — Redis Engine + Mineflayer Worker Pool (:4000 HTTP/WS, :6379 TCP)
 npm run dev:engine
 
 # Terminal 3 — Full-Bleed 3D Playground (http://localhost:3000)
@@ -111,17 +116,22 @@ redis-cli -h 127.0.0.1 -p 6379 GET greeting
 
 ---
 
-## Supported Redis Commands
+## Is It Really Redis?
 
-| Category | Commands |
+210 of the 240 commands of Redis 7.0: strings, lists, hashes, sets, sorted sets, streams with consumer groups, geo, HyperLogLog, bitmaps, transactions, pub/sub, blocking commands and Lua scripts. See [the full list](docs/commands.md).
+
+| Check | Result |
 | :--- | :--- |
-| **Protocol & Server** | `PING`, `ECHO`, `INFO`, `DBSIZE`, `COMMAND` (real binary-safe RESP2) |
-| **Keys & Expiry** | `DEL`, `EXISTS`, `KEYS` (glob), `TYPE`, `EXPIRE`, `TTL`, `PTTL` |
-| **Strings & Counters** | `SET` (`EX`, `PX`, `NX`, `XX`), `GET`, `MSET` *(parallel 3-worker writes)*, `MGET`, `INCR`, `DECR` |
-| **Lists** | `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LRANGE`, `LLEN` |
-| **Hashes** | `HSET`, `HGET`, `HDEL`, `HGETALL`, `HKEYS` |
-| **Sets** | `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD` |
-| **Transactions** | `MULTI`, `EXEC`, `DISCARD` |
+| Redis' own test suite, files for those features | 1,129 of the 1,163 tests that real Redis 7.0.15 passes in the same setup |
+| Same random commands sent to this and to real Redis, answers compared | no differences for strings, lists, hashes, sets, sorted sets, streams, geo and blocking commands |
+| [BullMQ](https://bullmq.io), a job queue that talks to Redis in Lua scripts | 11 of 11 checks, unmodified |
+| Engine killed at every single item move | always the whole change or none of it |
+
+These ran on simulated bots, because thousands of commands on foot take days. The storage underneath is the same code. On a real Minecraft server it also ran three BullMQ jobs, each exactly once, in just under nine minutes. It was killed there more than ten times without losing or halving a save.
+
+The 1,163 leave out Redis' slow, debug and replication tests, and the files for features that aren't here or that a room is too small for (`functions`, `dump`, `sort`, `pubsub`, `tracking`). The scripting file has no score, because the run never finishes. Run it yourself: [`scripts/conformance`](scripts/conformance).
+
+Scripts are stopped after one second, since nobody else gets served while one runs.
 
 ---
 
@@ -129,15 +139,17 @@ redis-cli -h 127.0.0.1 -p 6379 GET greeting
 
 This is a real database engineering experiment, not a drop-in replacement for RAM-speed Redis:
 
-* **Latency:** Commands physically walk a bot across the room and open a chest (~400–2,800 ms depending on walking distance). Parallel `MSET` across 3 workers writes 3–6 keys in ~1.5–3.5 seconds.
-* **Room capacity:** Each standard chest/barrel has 27 slots (162 direct bucket slots, 54 list slots, 54 hash slots, 54 set slots, 27 large-book overflow slots per ephemeral 24-hour database).
+* **Latency**, measured on a real server: `GET` 0.13 s if the bot already stands at the chest, `INCR` 0.4 s, `SET` about 2 s, a Lua script over two chests 7 to 9 s, a cold start 20 to 28 s.
+* **Room capacity:** about 2,300 short strings, or 760 small hashes, or one hash with 36,000 fields. A value can be 256 KB. After that you get the same out-of-memory error Redis gives.
+* **The chests are the only copy.** Steal an item and that key is gone. Blow up a chest and so is what was in it.
+* **Left out:** clustering, replication, `ACL`, Functions, `DUMP`/`RESTORE`, more than one database, keyspace notifications and client-side caching.
 * **Offline-mode auth:** Multi-bot workers require `online-mode=false`. For public hosting (Aternos or paid host), keep the Minecraft address strictly in private VPS `.env` variables and enable `white-list=true`. See [docs/deployment.md](docs/deployment.md).
 
 ---
 
 ## Explore the Docs
 
-* [docs/architecture.md](docs/architecture.md) — Room layout, NBT encoding, A\* walking, two-phase chest transfers & cold recovery
+* [docs/architecture.md](docs/architecture.md) — Room layout, NBT encoding, A\* walking, transactions, the journal & cold recovery
 * [docs/commands.md](docs/commands.md) — Every supported Redis command and what happens physically in Minecraft
 * [docs/getting-started.md](docs/getting-started.md) — Full local setup, `redis-cli` usage & automated E2E restart test
 * [docs/deployment.md](docs/deployment.md) — Production setup across Vercel, Personal VPS & Aternos/PaperMC
