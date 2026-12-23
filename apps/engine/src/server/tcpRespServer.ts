@@ -1,63 +1,76 @@
 import net from 'node:net';
-import crypto from 'node:crypto';
 import type { EngineConfig } from '../config.js';
-import { encodeResp, respError, RespStreamParser } from '../resp/codec.js';
+import { Session } from '../redis/session.js';
+import type { RedisDatabase } from '../redis/databaseInstance.js';
+import { encodeResp, respError, RespStreamParser, type RespValue } from '../resp/codec.js';
 import type { DatabaseManager } from './sessionManager.js';
 
+const NO_DATABASE = respError('ERR no active Minecraft database provisioned yet. Create one in the playground first.');
+
 /**
- * Optional raw TCP RESP2 server (default 127.0.0.1:6379) so standard `redis-cli`
- * can talk directly to the active Minecraft-backed Redis database!
+ * The Redis port. Any Redis client or library can connect here and use the active database.
  */
-export function startTcpRespServer(config: EngineConfig, dbManager: DatabaseManager): net.Server | null {
+export function startTcpRespServer(
+  config: Pick<EngineConfig, 'respTcpEnabled' | 'respTcpHost' | 'respTcpPort'>,
+  databases: Pick<DatabaseManager, 'getDefaultDatabase'>
+): net.Server | null {
   if (!config.respTcpEnabled) return null;
-
-  const server = net.createServer((socket) => {
-    const clientId = `tcp-${crypto.randomBytes(4).toString('hex')}`;
-    const parser = new RespStreamParser();
-    let queue = Promise.resolve();
-
-    socket.on('data', (chunk) => {
-      let commands: string[][];
-      try {
-        commands = parser.push(chunk);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'ERR protocol error';
-        socket.write(encodeResp(respError(msg)));
-        return;
-      }
-
-      for (const argv of commands) {
-        queue = queue.then(async () => {
-          const db = dbManager.getDefaultDatabase();
-          if (!db) {
-            socket.write(
-              encodeResp(respError('ERR no active Minecraft database provisioned yet. Create one in the playground first.'))
-            );
-            return;
-          }
-          try {
-            const { resp } = await db.executeArgv(argv, clientId);
-            if (!socket.destroyed) {
-              socket.write(encodeResp(resp));
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            if (!socket.destroyed) {
-              socket.write(encodeResp(respError(`ERR ${msg}`)));
-            }
-          }
-        });
-      }
-    });
-
-    socket.on('error', () => {
-      // ignore abrupt client disconnects
-    });
-  });
-
+  const sockets = new WeakMap<Session, net.Socket>();
+  const server = net.createServer((socket) => serveClient(socket, databases, sockets));
   server.listen(config.respTcpPort, config.respTcpHost, () => {
     console.log(`[resp-tcp] Listening on ${config.respTcpHost}:${config.respTcpPort} (redis-cli compatible)`);
   });
-
   return server;
+}
+
+function serveClient(
+  socket: net.Socket,
+  databases: Pick<DatabaseManager, 'getDefaultDatabase'>,
+  sockets: WeakMap<Session, net.Socket>
+): void {
+  socket.setNoDelay(true);
+  const parser = new RespStreamParser();
+  const send = (reply: RespValue) => {
+    if (!socket.destroyed) socket.write(encodeResp(reply, session.protocol), 'latin1');
+  };
+  const session = new Session(`${socket.remoteAddress}:${socket.remotePort}`, send);
+  sockets.set(session, socket);
+  let db: RedisDatabase | undefined;
+
+  const run = async (argv: string[]): Promise<void> => {
+    if (session.closeAfterReply || session.closed) return;
+    if (!db) {
+      db = databases.getDefaultDatabase();
+      if (!db) return send(NO_DATABASE);
+      db.engine.connect(session);
+      db.engine.onCloseSession = (closed) => sockets.get(closed)?.destroy();
+    }
+    const { resp, replied } = await db.execute(session, argv);
+    if (replied) send(resp);
+    if (session.closeAfterReply) socket.end();
+  };
+
+  // Replies must come back in the order the commands were sent.
+  let queue = Promise.resolve();
+  socket.on('data', (chunk) => {
+    let commands: string[][] = [];
+    let problem: string | null = null;
+    try {
+      commands = parser.push(chunk);
+    } catch (err) {
+      problem = err instanceof Error ? err.message : 'Protocol error';
+    }
+    for (const argv of commands) queue = queue.then(() => run(argv));
+    if (problem !== null) {
+      queue = queue.then(() => {
+        send(respError(`ERR ${problem}`));
+        socket.end();
+      });
+    }
+  });
+  socket.on('error', () => socket.destroy());
+  socket.on('close', () => {
+    session.closed = true;
+    db?.engine.disconnect(session);
+  });
 }

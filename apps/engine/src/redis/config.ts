@@ -1,0 +1,26 @@
+/** Settings `CONFIG GET` reports. Clients and libraries probe these on connect. */
+export const DEFAULT_CONFIG: ReadonlyMap<string, string> = new Map([
+  ['appendonly', 'no'],
+  ['databases', '1'],
+  ['hash-max-listpack-entries', '512'],
+  ['hash-max-listpack-value', '64'],
+  ['hash-max-ziplist-entries', '512'],
+  ['hash-max-ziplist-value', '64'],
+  ['list-max-listpack-size', '-2'],
+  ['lua-time-limit', '5000'],
+  ['busy-reply-threshold', '5000'],
+  ['maxclients', '10000'],
+  ['maxmemory', '0'],
+  ['maxmemory-policy', 'noeviction'],
+  ['notify-keyspace-events', ''],
+  ['proto-max-bulk-len', '536870912'],
+  ['save', ''],
+  ['set-max-intset-entries', '512'],
+  ['stream-node-max-bytes', '4096'],
+  ['stream-node-max-entries', '100'],
+  ['timeout', '0'],
+  ['zset-max-listpack-entries', '128'],
+  ['zset-max-listpack-value', '64'],
+  ['zset-max-ziplist-entries', '128'],
+  ['zset-max-ziplist-value', '64']
+]);
