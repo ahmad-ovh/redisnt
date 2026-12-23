@@ -1,5 +1,5 @@
 import { encodeRecordToItem, type StoredRecordEnvelope } from './itemCodec.js';
-import { toSlotMutation } from './placement.js';
+import { CHEST_SLOTS, chestSlotOf, toMoves, type SlotWrite } from './boxes.js';
 import type { DecodedSlot, SlotMutation } from './storageInterface.js';
 
 export const JOURNAL_CHEST = 'journal-0';
@@ -7,7 +7,7 @@ export const JOURNAL_CHEST = 'journal-0';
 /** Keeps a journal book well inside what one Minecraft packet can carry. */
 const BOOK_BYTES = 64 * 1024;
 
-export type ChestWrites = Map<string, Array<{ slot: number; env: StoredRecordEnvelope | null }>>;
+export type ChestWrites = Map<string, SlotWrite[]>;
 
 /**
  * Write-ahead journal for commits that change more than one item.
@@ -37,7 +37,7 @@ export function journalBooks(id: number, writes: ChestWrites): StoredRecordEnvel
 /** Puts the books in free slots. The caller runs this inside a write to the journal chest. */
 export function shelveBooks(books: StoredRecordEnvelope[], slots: DecodedSlot[]): SlotMutation[] | null {
   const used = new Set(slots.map((s) => s.slot));
-  const free = Array.from({ length: 27 }, (_, slot) => slot).filter((slot) => !used.has(slot));
+  const free = Array.from({ length: CHEST_SLOTS }, (_, slot) => slot).filter((slot) => !used.has(slot));
   if (free.length < books.length) return null;
   return books.map((book, i) => ({ op: 'put', slot: free[i], item: encodeRecordToItem(book) }));
 }
@@ -49,13 +49,13 @@ export function shelveBooks(books: StoredRecordEnvelope[], slots: DecodedSlot[])
 export function withBook(
   id: number,
   chest: string,
-  writes: Array<{ slot: number; env: StoredRecordEnvelope | null }>,
+  writes: SlotWrite[],
   slots: DecodedSlot[]
 ): SlotMutation[] | null {
-  const moves = writes.map(({ slot, env }) => toSlotMutation(slot, env));
+  const moves = toMoves(writes, slots);
   if (moves.length < 2) return moves;
   const books = journalBooks(id, new Map([[chest, writes]]));
-  const taken = writes.map(({ slot }) => ({ slot }) as DecodedSlot);
+  const taken = writes.map(({ slot }) => ({ slot: chestSlotOf(slot) }) as DecodedSlot);
   const shelved = shelveBooks(books, [...slots, ...taken]);
   return shelved && [...shelved, ...moves, ...shelved.map((m): SlotMutation => ({ op: 'clear', slot: m.slot }))];
 }

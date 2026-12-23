@@ -8,7 +8,12 @@ import { toBytes, toText } from '../redis/bytes.js';
  */
 export const LARGE_VALUE_THRESHOLD = 3072;
 const LORE_CHUNK_SIZE = 200;
-const BOOK_PAGE_SIZE = 230;
+/** A book holds 100 pages of 1024 characters. Minecraft silently cuts off whatever is beyond that. */
+const BOOK_PAGE_SIZE = 1000;
+const BOOK_PAGES = 100;
+/** What does not fit in the pages goes into a tag of our own, in strings of this length. */
+const OVERFLOW_TAG = 'RedisntMore';
+const OVERFLOW_CHUNK_SIZE = 30_000;
 const PAYLOAD_PREFIX = 'R1:';
 
 /** What one Minecraft item holds. All strings are byte strings (see `redis/bytes.ts`). */
@@ -26,6 +31,8 @@ export interface StoredRecordEnvelope {
     | 'stream_item'
     /** Up to 64 elements of one key in a single stack, for keys too big for one item each. */
     | 'bundle'
+    /** A shulker box with items inside, see `boxes.ts`. */
+    | 'box'
     | 'journal'
     | 'meta';
   key: string;
@@ -34,6 +41,7 @@ export interface StoredRecordEnvelope {
   field?: string;
   seq?: number;
   elements?: Array<[id: string, data: string]>;
+  items?: Array<[slot: number, item: StoredRecordEnvelope]>;
   exp?: number | null;
   rev: number;
   ptrContainerId?: string;
@@ -201,6 +209,16 @@ export function selectVisualItem(env: StoredRecordEnvelope): {
         ]
       };
     }
+    case 'box': {
+      const keys = [...new Set((env.items ?? []).map(([, item]) => truncate(item.key, 28)))];
+      const more = keys.length - 5;
+      return {
+        itemName: 'shulker_box',
+        count: 1,
+        displayName: `Box of ${env.items?.length ?? 0}`,
+        humanLines: [...keys.slice(0, 5), ...(more > 0 ? [`and ${more} more`] : [])]
+      };
+    }
     case 'journal':
       return {
         itemName: 'writable_book',
@@ -243,12 +261,15 @@ export function selectVisualItem(env: StoredRecordEnvelope): {
  */
 export function encodeRecordToItem(env: StoredRecordEnvelope): EncodedMinecraftItem {
   const visual = selectVisualItem(env);
+  if (env.kind === 'box') return encodeBox(env.items ?? [], visual);
 
   if (env.kind === 'overflow_book' || env.kind === 'journal') {
     // Books carry the payload in their pages, so the tooltip stays short.
     const rawJson = JSON.stringify(env);
     const b64 = Buffer.from(rawJson, 'utf8').toString('base64');
-    const pages = chunkString(b64, BOOK_PAGE_SIZE);
+    const inPages = BOOK_PAGES * BOOK_PAGE_SIZE;
+    const pages = chunkString(b64.slice(0, inPages), BOOK_PAGE_SIZE);
+    const beyond = chunkString(b64.slice(inPages), OVERFLOW_CHUNK_SIZE);
     const lore = [
       ...visual.humanLines,
       ...(env.exp ? [`TTL: ${new Date(env.exp).toISOString()}`] : []),
@@ -277,7 +298,8 @@ export function encodeRecordToItem(env: StoredRecordEnvelope): EncodedMinecraftI
             type: 'string',
             value: pages
           }
-        }
+        },
+        ...(beyond.length > 0 ? { [OVERFLOW_TAG]: { type: 'list', value: { type: 'string', value: beyond } } } : {})
       }
     };
 
@@ -326,6 +348,40 @@ export function encodeRecordToItem(env: StoredRecordEnvelope): EncodedMinecraftI
   };
 }
 
+/** Looks like any filled shulker box to Minecraft: place it and the items are there. */
+function encodeBox(
+  items: Array<[slot: number, item: StoredRecordEnvelope]>,
+  { itemName, count, displayName, humanLines }: ReturnType<typeof selectVisualItem>
+): EncodedMinecraftItem {
+  const text = (line: string): string => JSON.stringify({ text: line, italic: false });
+  const contents = items.map(([slot, env]) => {
+    const item = encodeRecordToItem(env);
+    return {
+      Slot: { type: 'byte', value: slot },
+      id: { type: 'string', value: `minecraft:${item.itemName}` },
+      Count: { type: 'byte', value: item.count },
+      tag: item.nbtData
+    };
+  });
+  const nbtData = {
+    type: 'compound',
+    value: {
+      display: {
+        type: 'compound',
+        value: {
+          Name: { type: 'string', value: text(displayName) },
+          Lore: { type: 'list', value: { type: 'string', value: humanLines.map(text) } }
+        }
+      },
+      BlockEntityTag: {
+        type: 'compound',
+        value: { Items: { type: 'list', value: { type: 'compound', value: contents } } }
+      }
+    }
+  } as unknown as nbt.Compound;
+  return { itemName, count, displayName, lore: humanLines, nbtData };
+}
+
 const isEnvelope = (env: StoredRecordEnvelope | null): env is StoredRecordEnvelope => env?.v === 1 || env?.v === 2;
 
 /** Records written before strings were bytes hold real text; turn that into its UTF-8 bytes. */
@@ -358,16 +414,31 @@ function unwrapJsonText(raw: string): string {
 export function decodeRecordFromNbt(
   itemName: string,
   nbtData: nbt.Compound | null | undefined
-): {
-  envelope: StoredRecordEnvelope | null;
-  displayName: string;
-  lore: string[];
-} {
+): DecodedItem {
   if (!nbtData) {
     return { envelope: null, displayName: itemName, lore: [] };
   }
+  return decodeTag(itemName, nbt.simplify(nbtData) as Record<string, unknown>);
+}
 
-  const simplified = nbt.simplify(nbtData) as Record<string, unknown>;
+interface DecodedItem {
+  envelope: StoredRecordEnvelope | null;
+  displayName: string;
+  lore: string[];
+}
+
+function decodeBox(contents: unknown[]): StoredRecordEnvelope | null {
+  const items: Array<[number, StoredRecordEnvelope]> = [];
+  for (const raw of contents) {
+    const { Slot, id, tag } = raw as { Slot: number; id: string; tag?: Record<string, unknown> };
+    const envelope = tag && decodeTag(id.replace('minecraft:', ''), tag).envelope;
+    if (envelope) items.push([Slot, envelope]);
+  }
+  if (items.length === 0) return null;
+  return { v: 2, kind: 'box', key: '', type: items[0][1].type, items, rev: Math.max(...items.map(([, env]) => env.rev)) };
+}
+
+function decodeTag(itemName: string, simplified: Record<string, unknown>): DecodedItem {
   const display = (simplified.display ?? {}) as Record<string, unknown>;
   const displayName =
     typeof display.Name === 'string' ? unwrapJsonText(display.Name) : itemName;
@@ -375,11 +446,15 @@ export function decodeRecordFromNbt(
   const rawLore = Array.isArray(display.Lore) ? display.Lore : [];
   const lore = rawLore.map((line) => (typeof line === 'string' ? unwrapJsonText(line) : String(line)));
 
+  if (itemName.endsWith('shulker_box')) {
+    const { Items } = (simplified.BlockEntityTag ?? {}) as { Items?: unknown };
+    return { envelope: Array.isArray(Items) ? decodeBox(Items) : null, displayName, lore };
+  }
+
   // Check for Book & Quill overflow
   if (itemName === 'writable_book' && Array.isArray(simplified.pages)) {
-    const b64 = (simplified.pages as unknown[])
-      .map((p) => (typeof p === 'string' ? p : String(p)))
-      .join('');
+    const beyond = Array.isArray(simplified[OVERFLOW_TAG]) ? (simplified[OVERFLOW_TAG] as unknown[]) : [];
+    const b64 = [...(simplified.pages as unknown[]), ...beyond].map(String).join('');
     try {
       const jsonStr = Buffer.from(b64, 'base64').toString('utf8');
       const env = JSON.parse(jsonStr) as StoredRecordEnvelope;

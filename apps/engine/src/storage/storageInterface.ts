@@ -103,7 +103,7 @@ export function decodedSlotsToSnapshot(
     count: d.count,
     displayName: d.displayName,
     lore: d.lore,
-    redisKey: d.envelope ? toText(d.envelope.key) : undefined,
+    redisKey: d.envelope && d.envelope.kind !== 'box' ? toText(d.envelope.key) : undefined,
     redisType:
       d.envelope?.kind === 'overflow_ptr'
         ? 'pointer'
@@ -134,6 +134,8 @@ function describeRecord(env: StoredRecordEnvelope): string | undefined {
       return toText(`${env.value}=${env.field}`);
     case 'bundle':
       return `${env.elements?.length ?? 0} elements`;
+    case 'box':
+      return `${env.items?.length ?? 0} items`;
     case 'journal':
       return undefined;
     default:

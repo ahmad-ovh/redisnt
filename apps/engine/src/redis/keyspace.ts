@@ -1,7 +1,7 @@
 import type { RedisDataType, RoomBlueprint } from '@redisnt/shared';
 import type { LockMode, LockRequest } from '../storage/resourceLocks.js';
 import { chestsFor, elementsOf, PlacementPlan, type Chunk } from '../storage/placement.js';
-import type { StoredRecordEnvelope } from '../storage/itemCodec.js';
+import { unpackBoxes, type SlotWrite, type StoredSlot } from '../storage/boxes.js';
 import type { DecodedSlot } from '../storage/storageInterface.js';
 import type { Directory } from './directory.js';
 import { wrongType } from './errors.js';
@@ -39,7 +39,7 @@ interface WorkingKey {
 }
 
 export interface CommitPlan {
-  writes: Map<string, Array<{ slot: number; env: StoredRecordEnvelope | null }>>;
+  writes: Map<string, SlotWrite[]>;
   touchedKeys: string[];
   /** Brings the directory in line with the chests. Call once the writes are in place. */
   updateDirectory: () => void;
@@ -257,7 +257,7 @@ export class Keyspace {
     return current;
   }
 
-  private readChunk(containerId: string, s: DecodedSlot, mode: LockMode): Chunk | null {
+  private readChunk(containerId: string, s: StoredSlot, mode: LockMode): Chunk | null {
     const env = s.envelope!;
     if (env.kind !== 'overflow_ptr') return { containerId, slot: s.slot, elements: new Map(elementsOf(env)) };
     const book = { containerId: env.ptrContainerId!, slot: env.ptrSlot! };
@@ -270,11 +270,11 @@ export class Keyspace {
     this.open(chestsFor(type, key, this.blueprint)[0], mode);
   }
 
-  private open(containerId: string, mode: LockMode): DecodedSlot[] {
+  private open(containerId: string, mode: LockMode): StoredSlot[] {
     this.require(chestLock(containerId), mode);
     const slots = this.chests.get(containerId);
     if (!slots) throw new MissingResources(new Map([[chestLock(containerId), mode]]));
-    return slots;
+    return unpackBoxes(slots);
   }
 
   private require(resource: string, mode: LockMode): void {

@@ -1,6 +1,6 @@
 import type { ContainerSnapshot, RoomBlueprint } from '@redisnt/shared';
 import { JOURNAL_CHEST, journalBooks, removeBooks, shelveBooks, withBook, type ChestWrites } from '../storage/journal.js';
-import { toSlotMutation } from '../storage/placement.js';
+import { toMoves, unpackBoxes, type SlotWrite } from '../storage/boxes.js';
 import { ResourceLocks, type LockMode, type LockRequest } from '../storage/resourceLocks.js';
 import type {
   ContainerMutateResult,
@@ -43,6 +43,9 @@ export interface TransactionTrace {
   onChest: (snapshot: ContainerSnapshot) => void;
 }
 
+/** Chests a transaction has looked into, and how often each had been written by then. */
+type Seen = Map<string, { slots: DecodedSlot[]; writes: number }>;
+
 const CHEST_PREFIX = chestLock('');
 const WRITE_ATTEMPTS = 3;
 
@@ -55,7 +58,8 @@ type Evaluation = Exclude<Attempt, { kind: 'done' }> | { kind: 'done'; result: B
  * 1. Lock the keys and chests the body is expected to use.
  * 2. Send bots to read those chests.
  * 3. Run the body, which is plain synchronous code, on what they found. If it needs something
- *    that is not locked yet, let everything go and start over with the bigger set.
+ *    that is not locked yet, let everything go and start over with the bigger set. Chests that
+ *    nobody wrote to meanwhile need no second visit.
  * 4. Write the difference back. More than one item goes through a journal first (`journal.ts`).
  * 5. Only then update the directory, wake blocked clients and answer.
  *
@@ -65,6 +69,7 @@ type Evaluation = Exclude<Attempt, { kind: 'done' }> | { kind: 'done'; result: B
 export class TransactionExecutor {
   private readonly locks = new ResourceLocks();
   private readonly versions = new Map<string, number>();
+  private readonly chestWrites = new Map<string, number>();
   private readonly keyListeners = new Set<(keys: string[]) => void>();
   private revision = 1;
   private journalId = Date.now();
@@ -106,12 +111,13 @@ export class TransactionExecutor {
     { urgent = false, onBlocked }: { urgent?: boolean; onBlocked?: (on: BlockOnKeys) => void } = {}
   ): Promise<TransactionOutcome> {
     const wanted = new Map(expected);
+    const seen: Seen = new Map();
     for (;;) {
       const release = await this.locks.acquire(new Map(wanted), urgent);
       let background: Promise<void> | undefined;
       try {
         if (this.stuck.size > 0) await this.finishStuck(trace);
-        const attempt = await this.attempt(wanted, body, trace, (work) => (background = work));
+        const attempt = await this.attempt(wanted, seen, body, trace, (work) => (background = work));
         if (attempt.kind !== 'missing') {
           if (attempt.kind === 'blocked') onBlocked?.(attempt.on);
           return attempt;
@@ -128,34 +134,48 @@ export class TransactionExecutor {
 
   private async attempt(
     held: LockRequest,
+    seen: Seen,
     body: TransactionBody,
     trace: TransactionTrace,
     runAfterReply: (work: Promise<void>) => void
   ): Promise<Attempt> {
+    const chests = [...held].filter(([r]) => r.startsWith(CHEST_PREFIX)).map(([r, mode]) => ({ id: r.slice(CHEST_PREFIX.length), mode }));
+    const opened = new Map<string, DecodedSlot[]>();
+    for (const { id } of chests) {
+      const last = seen.get(id);
+      if (last?.writes === this.writesTo(id)) opened.set(id, last.slots);
+    }
     // Many commands finish without a chest: errors, EXISTS, a NX that fails. Find out before walking.
-    const dry = this.evaluate(held, new Map(), body);
-    if (dry.kind !== 'missing') return dry.kind === 'done' ? this.finish(dry.result, dry.plan) : dry;
+    const dry = this.evaluate(held, opened, body);
+    if (dry.kind === 'done') return this.commit(dry, opened, trace, runAfterReply);
+    if (dry.kind === 'blocked') return dry;
     const covered = [...dry.resources].every(([r, mode]) => held.get(r) === 'exclusive' || held.get(r) === mode);
     if (!covered) return dry;
 
-    const chests = [...held].filter(([r]) => r.startsWith(CHEST_PREFIX)).map(([r, mode]) => ({ id: r.slice(CHEST_PREFIX.length), mode }));
     if (chests.length === 1 && chests[0].mode === 'exclusive') {
-      return this.attemptInOneVisit(chests[0].id, held, body, trace, runAfterReply);
+      return this.attemptInOneVisit(chests[0].id, held, seen, body, trace, runAfterReply);
     }
 
-    const opened = new Map<string, DecodedSlot[]>();
+    const unread = chests.filter(({ id }) => !opened.has(id));
     await Promise.all(
-      chests.map(async ({ id }, i) => {
-        const res = await this.driver.readContainer(id, trace.context(chests.length > 1 ? i : undefined));
+      unread.map(async ({ id }, i) => {
+        const res = await this.driver.readContainer(id, trace.context(unread.length > 1 ? i : undefined));
         trace.addTiming(res.timing);
         trace.onChest(res.snapshot);
         opened.set(id, res.slots);
+        seen.set(id, { slots: res.slots, writes: this.writesTo(id) });
       })
     );
     const outcome = this.evaluate(held, opened, body);
-    if (outcome.kind !== 'done') return outcome;
+    return outcome.kind === 'done' ? this.commit(outcome, opened, trace, runAfterReply) : outcome;
+  }
 
-    const { result, plan } = outcome;
+  private async commit(
+    { result, plan }: Extract<Evaluation, { kind: 'done' }>,
+    opened: ReadonlyMap<string, DecodedSlot[]>,
+    trace: TransactionTrace,
+    runAfterReply: (work: Promise<void>) => void
+  ): Promise<Attempt> {
     const [only] = plan.writes;
     const alone = plan.writes.size === 1 && withBook(0, only[0], only[1], opened.get(only[0])!) !== null;
     if (alone) await this.writeChest(only[0], only[1], trace.context(), trace, true);
@@ -167,6 +187,7 @@ export class TransactionExecutor {
   private async attemptInOneVisit(
     chest: string,
     held: LockRequest,
+    seen: Seen,
     body: TransactionBody,
     trace: TransactionTrace,
     runAfterReply: (work: Promise<void>) => void
@@ -181,7 +202,11 @@ export class TransactionExecutor {
       return { mutations: mutations ?? [], result: undefined };
     });
     this.record(res, trace);
-    if (outcome.kind !== 'done') return outcome;
+    if (outcome.kind !== 'done') {
+      seen.set(chest, { slots: res.slots, writes: this.writesTo(chest) });
+      return outcome;
+    }
+    if (outcome.plan.writes.has(chest)) this.countWrite(chest);
     if (noRoomForBook) {
       await this.commitWithJournal(outcome.plan, trace, runAfterReply);
       return this.finish(outcome.result, outcome.plan);
@@ -273,7 +298,7 @@ export class TransactionExecutor {
   /** Writes slots and checks that they landed. Repeating is safe: each write sets a whole slot. */
   private async writeChest(
     id: string,
-    writes: Array<{ slot: number; env: Parameters<typeof toSlotMutation>[1] }>,
+    writes: SlotWrite[],
     context: PhysicalOpContext,
     trace: TransactionTrace,
     /** Keep a journal book in the chest meanwhile. Off when the journal barrel already has one. */
@@ -282,9 +307,10 @@ export class TransactionExecutor {
     let failure: unknown = new Error(`items did not stay in ${id}`);
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       try {
+        this.countWrite(id);
         const res = await this.driver.mutateContainer(id, context, (slots) => {
           const guarded = ownBook ? withBook(++this.journalId, id, writes, slots) : null;
-          return { mutations: guarded ?? writes.map((w) => toSlotMutation(w.slot, w.env)), result: undefined };
+          return { mutations: guarded ?? toMoves(writes, slots), result: undefined };
         });
         this.record(res, trace);
         if (landed(res.slots, writes)) return;
@@ -295,15 +321,27 @@ export class TransactionExecutor {
     throw failure;
   }
 
+  private writesTo(chest: string): number {
+    return this.chestWrites.get(chest) ?? 0;
+  }
+
+  private countWrite(chest: string): void {
+    this.chestWrites.set(chest, this.writesTo(chest) + 1);
+  }
+
   private record(res: ContainerMutateResult<unknown>, trace: TransactionTrace): void {
     trace.addTiming(res.timing);
     trace.onChest(res.snapshot);
   }
 }
 
-function landed(slots: DecodedSlot[], writes: Array<{ slot: number; env: Parameters<typeof toSlotMutation>[1] }>): boolean {
-  const found = new Map(slots.map((s) => [s.slot, s.envelope?.rev]));
-  return writes.every(({ slot, env }) => (env ? found.get(slot) === env.rev : !found.has(slot)));
+/** Compares contents and not just revisions: Minecraft cuts off what is too long without an error. */
+function landed(slots: DecodedSlot[], writes: SlotWrite[]): boolean {
+  const found = new Map(unpackBoxes(slots).map((s) => [s.slot, s.envelope]));
+  return writes.every(({ slot, env }) => {
+    const there = found.get(slot) ?? null;
+    return env ? there?.rev === env.rev && JSON.stringify(there) === JSON.stringify(env) : there === null;
+  });
 }
 
 /** Locks for the keys a command names, and for the chests those keys are in right now. */

@@ -28,7 +28,8 @@ export type ItemVisualKind =
   | 'clock'
   | 'experience_bottle'
   | 'echo_shard'
-  | 'written_book';
+  | 'written_book'
+  | 'shulker_box';
 
 export interface ContainerSpec {
   id: string;

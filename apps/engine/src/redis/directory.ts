@@ -1,5 +1,6 @@
 import type { ItemVisualKind, KeyRecordSummary, RedisDataType, RoomBlueprint } from '@redisnt/shared';
 import { selectVisualItem } from '../storage/itemCodec.js';
+import { chestSlotOf } from '../storage/boxes.js';
 import type { Chunk } from '../storage/placement.js';
 import { toText } from './bytes.js';
 import type { RedisValue } from './values.js';
@@ -73,7 +74,7 @@ export class Directory {
         expiresAt: entry.expireAt,
         containerId,
         containerPos: blueprint.containers.find((c) => c.id === containerId)?.pos ?? { x: 0, y: 0, z: 0 },
-        slots: entry.places.filter((p) => p.containerId === containerId).map((p) => p.slot),
+        slots: [...new Set(entry.places.filter((p) => p.containerId === containerId).map((p) => chestSlotOf(p.slot)))],
         itemKind: entry.itemKind,
         overflowContainerId: entry.book?.containerId,
         revision: entry.revision

@@ -14,7 +14,8 @@ import type {
 import { encodeResp, encodeRespCommand, formatRespForHuman, parseCliCommand, respError, type RespValue } from '../resp/codec.js';
 import { readJournal, removeBooks } from '../storage/journal.js';
 import { encodeRecordToItem, type StoredRecordEnvelope } from '../storage/itemCodec.js';
-import { CHEST_SLOTS, elementsOf, toSlotMutation, type Chunk } from '../storage/placement.js';
+import { CHEST_SLOTS, toMoves, unpackBoxes } from '../storage/boxes.js';
+import { elementsOf, type Chunk } from '../storage/placement.js';
 import type { DecodedSlot, PhysicalOpContext, PhysicalOpTiming, PhysicalStorageDriver } from '../storage/storageInterface.js';
 import { toBytes, toText } from './bytes.js';
 import { Directory } from './directory.js';
@@ -272,8 +273,8 @@ export class RedisDatabase {
     for (const { writes } of unfinished) {
       await Promise.all(
         [...writes].map(async ([id, slots], idx) => {
-          const res = await this.driver.mutateContainer(id, context(idx), () => ({
-            mutations: slots.map((w) => toSlotMutation(w.slot, w.env)),
+          const res = await this.driver.mutateContainer(id, context(idx), (current) => ({
+            mutations: toMoves(slots, current),
             result: undefined
           }));
           this.updateContainerCache(res.snapshot);
@@ -303,7 +304,7 @@ export class RedisDatabase {
     }
     const found = new Map<string, Found>();
     for (const [containerId, slots] of chests) {
-      for (const { slot, envelope: env } of slots) {
+      for (const { slot, envelope: env } of unpackBoxes(slots)) {
         if (!env) continue;
         this.engine.transactions.sawRevision(env.rev);
         if (env.type === 'meta' || env.type === 'journal' || env.kind === 'overflow_book') continue;
@@ -311,7 +312,7 @@ export class RedisDatabase {
         const chunk: Chunk = { containerId, slot, elements: new Map(elementsOf(env)) };
         if (env.kind === 'overflow_ptr') {
           const book = { containerId: env.ptrContainerId!, slot: env.ptrSlot! };
-          const page = chests.get(book.containerId)?.find((b) => b.slot === book.slot)?.envelope;
+          const page = unpackBoxes(chests.get(book.containerId) ?? []).find((b) => b.slot === book.slot)?.envelope;
           if (page?.kind !== 'overflow_book' || page.key !== env.key) continue;
           Object.assign(chunk, { book, elements: new Map(elementsOf(page)) });
         }
