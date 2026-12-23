@@ -6,12 +6,11 @@ Redisn't supports **official Minecraft 1.20.4 block textures, UV-mapped 3D chest
 
 ## Option 1: Extract Official Minecraft 1.20.4 Assets
 
-Run the included extractor once on your machine (Windows PowerShell):
+Run the included extractor once on your machine:
 
-```powershell
-.\scripts\extract-mc-assets.ps1
+```bash
+npm run mc:assets
 ```
-*(macOS / Linux: `npm run mc:assets`)*
 
 What lands in gitignored `apps/web/public/mc-assets/`:
 * **Official 1.20.4 Block Textures** — including animated 5-frame `sea_lantern.png`, multi-face `quartz_block_*` & `barrel_*`, `polished_deepslate`, `deepslate_bricks`, `deepslate_tiles`, `smooth_stone`, `stone_bricks`, and colored zone concretes.

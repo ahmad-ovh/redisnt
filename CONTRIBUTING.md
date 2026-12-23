@@ -11,15 +11,15 @@ Every PR must keep these four principles intact:
 3. **Real execution drives the visuals.** Never animate a bot walking, opening a chest, or transferring an item unless the real Mineflayer worker actually performed it.
 4. **No hardcoded secrets or binaries.** Load all configuration from environment variables (documented in `.env.example`), and never commit `.env`, `.mc-server/`, or extracted Mojang client assets (`apps/web/public/mc-assets/`).
 
-## Local Dev Loop (Windows PowerShell)
+## Local Dev Loop
 
-```powershell
+```bash
 npm install
 npm run build
 npm run test:unit
 
 # Start local PaperMC 1.20.4 (Terminal 1)
-.\scripts\mc-server.ps1 start
+npm run mc:start
 
 # Start engine (Terminal 2) & web studio (Terminal 3)
 npm run dev:engine

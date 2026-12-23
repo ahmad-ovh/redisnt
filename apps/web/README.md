@@ -19,9 +19,9 @@ NEXT_PUBLIC_ENGINE_HTTP_URL=http://127.0.0.1:4000
 NEXT_PUBLIC_ENGINE_WS_URL=ws://127.0.0.1:4000/ws
 ```
 
-## Scripts (Windows PowerShell)
+## Scripts
 
-```powershell
+```bash
 npm run dev --workspace=@redisnt/web
 npm run build --workspace=@redisnt/web
 ```

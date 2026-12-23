@@ -65,29 +65,29 @@ No boring wall of identical books. Every Redis structure maps to visually distin
 
 ---
 
-## Run It Locally in 3 Minutes (Windows PowerShell)
+## Run It Locally in 3 Minutes
 
-**Requirements:** Node.js 20+ and Java 17 (for PaperMC 1.20.4).
+**Requirements:** Node.js 22.15+ and Java 17+ (for PaperMC 1.20.4). The same commands work on macOS and in Windows PowerShell.
 
-```powershell
+```bash
 git clone https://github.com/ahmad-ovh/redisnt.git
 cd redisnt
-Copy-Item .env.example .env
+cp .env.example .env
 npm install
 npm run build
 ```
 
 *(Optional, recommended if you own Minecraft)* Extract official 1.20.4 block textures, chest/player skins, item PNGs, and `.ogg` sounds locally (gitignored):
 
-```powershell
-.\scripts\extract-mc-assets.ps1
+```bash
+npm run mc:assets
 ```
 
 Now launch the three pieces in separate terminals:
 
-```powershell
+```bash
 # Terminal 1 — Downloads & runs local PaperMC 1.20.4 (zero plugins, online-mode=false)
-.\scripts\mc-server.ps1 start
+npm run mc:start
 
 # Terminal 2 — RESP2 Engine + Mineflayer Worker Pool (:4000 HTTP/WS, :6379 TCP)
 npm run dev:engine
@@ -98,11 +98,9 @@ npm run dev:web
 
 **No Java or Minecraft handy?** Set `NEXT_PUBLIC_DEMO_MODE=true` in `.env` and run only Terminal 3. The browser then simulates the server and bots, running the same Redis engine.
 
-*(macOS / Linux equivalents: `cp .env.example .env`, `npm run mc:assets`, `npm run mc:start`.)*
-
 Open **http://localhost:3000**, hit **Build My Database**, and watch Steve, Kai & Ari fly in to build your open-wall warehouse live. Prefer your terminal? Connect standard `redis-cli` straight to Minecraft:
 
-```powershell
+```bash
 redis-cli -h 127.0.0.1 -p 6379 SET greeting "hello from minecraft"
 redis-cli -h 127.0.0.1 -p 6379 GET greeting
 ```

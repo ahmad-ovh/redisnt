@@ -10,9 +10,9 @@ The VPS-ready Node.js + TypeScript Redis database engine backed physically by Cr
 * **Collision-Aware Worker Pool (`src/minecraft/workerPool.ts`)** — Pooled self-OP'ing workers (`redisnt_1..N`, 3 leased per active DB, idle disconnect), two-stage Creative-flight floor-first construction, A\* floor routing + real Minecraft WASD walking (zero in-room teleports), rest-bay returns, and two-phase vanilla `WindowClick` slot transfers.
 * **Gateways (`src/server/`)** — HTTP REST API + 20 Hz WebSocket event stream (`/ws?dbId=...`), anonymous `HttpOnly` cookie sessions, 24-hour region reclamation, JSON/RESP export, and optional TCP RESP2 (`:6379`) for `redis-cli`.
 
-## Scripts (Windows PowerShell)
+## Scripts
 
-```powershell
+```bash
 npm run dev --workspace=@redisnt/engine
 npm run build --workspace=@redisnt/engine
 npm run test --workspace=@redisnt/engine
