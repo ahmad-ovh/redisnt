@@ -173,6 +173,26 @@ const object = dispatch('OBJECT', {
   })
 });
 
+/** Bytes the key takes up as items: its data, and what every item carries besides. */
+const ITEM_OVERHEAD = 48;
+
+const memory = dispatch('MEMORY', {
+  USAGE: {
+    arity: -3,
+    run: ({ args: [, key, ...options], ks }) => {
+      for (let i = 0; i < options.length; i += 2) {
+        if (options[i].toUpperCase() !== 'SAMPLES' || options[i + 1] === undefined) throw syntaxError();
+        if (int64Arg(options[i + 1]) < 0n) throw syntaxError();
+      }
+      const value = ks.readAny(key);
+      if (!value) return RESP_NULL;
+      let bytes = key.length + ITEM_OVERHEAD;
+      for (const [id, data] of toElements(value)) bytes += id.length + data.length + ITEM_OVERHEAD;
+      return respInt(bytes);
+    }
+  }
+});
+
 // ---------------------------------------------------------------- table
 
 const command = (name: string, arity: number, flags: CommandFlag[], keys: KeySpec | undefined, run: DataCommand['run']): DataCommand => ({
@@ -214,5 +234,6 @@ export const keyCommands: DataCommand[] = [
   command('DBSIZE', 1, ['readonly', 'fast'], undefined, ({ ks }) => respInt([...ks.keys()].length)),
   command('FLUSHDB', -1, ['write'], undefined, flush),
   command('FLUSHALL', -1, ['write'], undefined, flush),
-  command('OBJECT', -2, ['readonly'], { first: 2, last: 2, step: 1 }, object)
+  command('OBJECT', -2, ['readonly'], { first: 2, last: 2, step: 1 }, object),
+  command('MEMORY', -2, ['readonly'], { first: 2, last: 2, step: 1 }, memory)
 ];

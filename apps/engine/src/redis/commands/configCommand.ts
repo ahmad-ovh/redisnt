@@ -71,6 +71,8 @@ const SETTINGS: Record<string, Setting> = {
   'busy-reply-threshold': integer(),
   'hash-max-listpack-entries': integer(),
   'hash-max-listpack-value': memory(),
+  // Lists lie in chests uncompressed whatever this says, which no reply reveals.
+  'list-compress-depth': integer(0n, INT32_MAX),
   'list-max-listpack-size': integer(-INT32_MAX - 1n, INT32_MAX),
   maxclients: integer(1n, 2n ** 32n - 1n),
   maxmemory: memory(),
@@ -90,6 +92,7 @@ const ALIASES: Array<[name: string, alias: string]> = [
   ['busy-reply-threshold', 'lua-time-limit'],
   ['hash-max-listpack-entries', 'hash-max-ziplist-entries'],
   ['hash-max-listpack-value', 'hash-max-ziplist-value'],
+  ['list-max-listpack-size', 'list-max-ziplist-size'],
   ['zset-max-listpack-entries', 'zset-max-ziplist-entries'],
   ['zset-max-listpack-value', 'zset-max-ziplist-value']
 ];
