@@ -53,11 +53,21 @@ export function withBook(
   slots: DecodedSlot[]
 ): SlotMutation[] | null {
   const moves = toMoves(writes, slots);
-  if (moves.length < 2) return moves;
+  const old = clearLeftBooks(slots);
+  if (moves.length < 2) return [...moves, ...old];
   const books = journalBooks(id, new Map([[chest, writes]]));
   const taken = writes.map(({ slot }) => ({ slot: chestSlotOf(slot) }) as DecodedSlot);
   const shelved = shelveBooks(books, [...slots, ...taken]);
-  return shelved && [...shelved, ...moves, ...shelved.map((m): SlotMutation => ({ op: 'clear', slot: m.slot }))];
+  return shelved && [...shelved, ...moves, ...shelved.map((m): SlotMutation => ({ op: 'clear', slot: m.slot })), ...old];
+}
+
+/**
+ * Takes out books that a failed visit left in a chest. Its commit is always the next one to write
+ * there, so this belongs at the end of that write. Left in, a book would undo later writes when
+ * the engine restarts and replays it.
+ */
+export function clearLeftBooks(slots: DecodedSlot[]): SlotMutation[] {
+  return slots.filter((s) => s.envelope?.kind === 'journal').map((s) => ({ op: 'clear', slot: s.slot }));
 }
 
 export function removeBooks(ids: ReadonlySet<number>, slots: DecodedSlot[]): SlotMutation[] {

@@ -376,7 +376,7 @@ export function CommandDock({
                   title="Watch it work, one click at a time"
                 >
                   <Sparkle className="h-3.5 w-3.5" weight="duotone" />
-                  <span className="hidden sm:inline">Demos</span>
+                  <span className="hidden sm:inline">Show me</span>
                 </button>
 
                 <button
@@ -452,10 +452,10 @@ export function CommandDock({
                     ? 'bg-white/15 text-[#f5f0e8]'
                     : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
                 }`}
-                title="Demos and example commands"
+                title="Guided tours and example commands"
               >
                 <Sparkle className="h-3.5 w-3.5" weight="duotone" />
-                <span className="hidden sm:inline">Demos</span>
+                <span className="hidden sm:inline">Show me</span>
               </button>
 
               <button

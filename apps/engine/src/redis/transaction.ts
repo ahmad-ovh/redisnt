@@ -1,5 +1,5 @@
 import type { ContainerSnapshot, RoomBlueprint } from '@redisnt/shared';
-import { JOURNAL_CHEST, journalBooks, removeBooks, shelveBooks, withBook, type ChestWrites } from '../storage/journal.js';
+import { clearLeftBooks, JOURNAL_CHEST, journalBooks, removeBooks, shelveBooks, withBook, type ChestWrites } from '../storage/journal.js';
 import { toMoves, unpackBoxes, type SlotWrite } from '../storage/boxes.js';
 import { ResourceLocks, type LockMode, type LockRequest } from '../storage/resourceLocks.js';
 import type {
@@ -47,7 +47,7 @@ export interface TransactionTrace {
 type Seen = Map<string, { slots: DecodedSlot[]; writes: number }>;
 
 const CHEST_PREFIX = chestLock('');
-const WRITE_ATTEMPTS = 3;
+const ATTEMPTS = 3;
 
 type Attempt = TransactionOutcome | { kind: 'missing'; resources: LockRequest };
 type Evaluation = Exclude<Attempt, { kind: 'done' }> | { kind: 'done'; result: BodyResult; plan: CommitPlan };
@@ -159,7 +159,7 @@ export class TransactionExecutor {
     const unread = chests.filter(({ id }) => !opened.has(id));
     await Promise.all(
       unread.map(async ({ id }, i) => {
-        const res = await this.driver.readContainer(id, trace.context(unread.length > 1 ? i : undefined));
+        const res = await this.readChest(id, trace, unread.length > 1 ? i : undefined);
         trace.addTiming(res.timing);
         trace.onChest(res.snapshot);
         opened.set(id, res.slots);
@@ -178,7 +178,7 @@ export class TransactionExecutor {
   ): Promise<Attempt> {
     const [only] = plan.writes;
     const alone = plan.writes.size === 1 && withBook(0, only[0], only[1], opened.get(only[0])!) !== null;
-    if (alone) await this.writeChest(only[0], only[1], trace.context(), trace, true);
+    if (alone) await this.writeAlone(only[0], only[1], plan, trace);
     else if (plan.writes.size > 0) await this.commitWithJournal(plan, trace, runAfterReply);
     return this.finish(result, plan);
   }
@@ -194,16 +194,31 @@ export class TransactionExecutor {
   ): Promise<Attempt> {
     let outcome!: Evaluation;
     let noRoomForBook = false;
-    const res = await this.driver.mutateContainer(chest, trace.context(), (slots) => {
-      outcome = this.evaluate(held, new Map([[chest, slots]]), body);
-      const writes = outcome.kind === 'done' ? outcome.plan.writes.get(chest) ?? [] : [];
-      const mutations = withBook(++this.journalId, chest, writes, slots);
-      noRoomForBook = mutations === null;
-      return { mutations: mutations ?? [], result: undefined };
-    });
-    this.record(res, trace);
+    let jammed = false;
+    let after: DecodedSlot[] = [];
+    for (let attempt = 0; !outcome; attempt++) {
+      let opened = false;
+      try {
+        const res = await this.driver.mutateContainer(chest, trace.context(attempt || undefined), (slots) => {
+          opened = true;
+          after = slots;
+          outcome = this.evaluate(held, new Map([[chest, slots]]), body);
+          const writes = outcome.kind === 'done' ? outcome.plan.writes.get(chest) ?? [] : [];
+          const mutations = withBook(++this.journalId, chest, writes, slots);
+          noRoomForBook = mutations === null;
+          return { mutations: mutations ?? [], result: undefined };
+        });
+        this.record(res, trace);
+        after = res.slots;
+      } catch (err) {
+        // Jammed before the lid opened: nothing has happened, so another bot may try. Jammed after
+        // the decision: some items may have moved, and the check below writes them all again.
+        if (!outcome && (opened || attempt === ATTEMPTS - 1)) throw err;
+        jammed = true;
+      }
+    }
     if (outcome.kind !== 'done') {
-      seen.set(chest, { slots: res.slots, writes: this.writesTo(chest) });
+      if (!jammed) seen.set(chest, { slots: after, writes: this.writesTo(chest) });
       return outcome;
     }
     if (outcome.plan.writes.has(chest)) this.countWrite(chest);
@@ -212,7 +227,7 @@ export class TransactionExecutor {
       return this.finish(outcome.result, outcome.plan);
     }
     const writes = outcome.plan.writes.get(chest) ?? [];
-    if (!landed(res.slots, writes)) await this.writeChest(chest, writes, trace.context(), trace, true);
+    if (jammed ? writes.length > 0 : !landed(after, writes)) await this.writeAlone(chest, writes, outcome.plan, trace);
     return this.finish(outcome.result, outcome.plan);
   }
 
@@ -246,20 +261,30 @@ export class TransactionExecutor {
     const id = ++this.journalId;
     const books = journalBooks(id, plan.writes);
     let fits = true;
-    const res = await this.driver.mutateContainer(JOURNAL_CHEST, trace.context(), (slots) => {
-      const mutations = shelveBooks(books, slots);
-      fits = mutations !== null;
-      return { mutations: mutations ?? [], result: undefined };
-    });
-    this.record(res, trace);
-    if (!fits) throw outOfMemory(JOURNAL_CHEST);
-
     try {
-      await this.writeAll(plan.writes, trace);
+      for (let attempt = 0, shelved = false; !shelved && fits; attempt++) {
+        try {
+          const res = await this.driver.mutateContainer(JOURNAL_CHEST, trace.context(attempt || undefined), (slots) => {
+            const earlier = removeBooks(new Set([id]), slots);
+            if (earlier.length === books.length) return { mutations: [], result: undefined };
+            const mutations = shelveBooks(books, slots);
+            fits = mutations !== null;
+            return { mutations: mutations ? [...earlier, ...mutations] : [], result: undefined };
+          });
+          this.record(res, trace);
+          shelved = removeBooks(new Set([id]), res.slots).length === books.length;
+          if (!shelved && fits && attempt >= ATTEMPTS - 1) throw new Error('the journal book did not stay in its barrel');
+        } catch (err) {
+          if (attempt >= ATTEMPTS - 1) throw err;
+        }
+      }
+      if (fits) await this.writeAll(plan.writes, trace);
     } catch (err) {
+      // The book may be in the barrel, and then a restart would carry this out. So it has to happen.
       this.stuck.set(id, { writes: plan.writes, plan });
       throw err;
     }
+    if (!fits) throw outOfMemory(JOURNAL_CHEST);
     // The data is safe now, so the client need not wait for the bot to take the book out again.
     // The locks do wait: a stale book must never be replayed over a newer write.
     runAfterReply(
@@ -267,6 +292,27 @@ export class TransactionExecutor {
         this.stuck.set(id, { writes: plan.writes, plan });
       })
     );
+  }
+
+  /** A commit within one chest. Should it fail half way, it is finished before anything else runs. */
+  private async writeAlone(chest: string, writes: SlotWrite[], plan: CommitPlan, trace: TransactionTrace): Promise<void> {
+    try {
+      await this.writeChest(chest, writes, trace.context(), trace, true);
+    } catch (err) {
+      this.stuck.set(++this.journalId, { writes: plan.writes, plan });
+      throw err;
+    }
+  }
+
+  /** Reads a chest. When a lid jams, another bot tries. */
+  private async readChest(id: string, trace: TransactionTrace, bot?: number): ReturnType<PhysicalStorageDriver['readContainer']> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.driver.readContainer(id, trace.context(attempt === 0 ? bot : (bot ?? 0) + attempt));
+      } catch (err) {
+        if (attempt === ATTEMPTS - 1) throw err;
+      }
+    }
   }
 
   private finishStuck(trace: TransactionTrace): Promise<void> {
@@ -305,12 +351,12 @@ export class TransactionExecutor {
     ownBook = false
   ): Promise<void> {
     let failure: unknown = new Error(`items did not stay in ${id}`);
-    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
       try {
         this.countWrite(id);
         const res = await this.driver.mutateContainer(id, context, (slots) => {
           const guarded = ownBook ? withBook(++this.journalId, id, writes, slots) : null;
-          return { mutations: guarded ?? toMoves(writes, slots), result: undefined };
+          return { mutations: guarded ?? [...toMoves(writes, slots), ...(id === JOURNAL_CHEST ? [] : clearLeftBooks(slots))], result: undefined };
         });
         this.record(res, trace);
         if (landed(res.slots, writes)) return;

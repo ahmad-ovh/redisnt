@@ -151,3 +151,65 @@ test('recovery survives chests that do not open at the first try', async () => {
   assert.equal((await after.reconstructFromMinecraft()).recoveredKeys, 3);
   assert.equal(await contents(after, ['a', 'b', 'c']), '"1" | "2" | "3"');
 });
+
+test('jammed chests lose nothing, before and after a restart', async () => {
+  const pool = new SimulatedWorkerPool({ speed: Infinity });
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  let jams = 0;
+  let calm = true;
+  const jam = () => {
+    jams++;
+    throw new Error('Timed out opening chest');
+  };
+  const flaky: PhysicalStorageDriver = new Proxy(pool, {
+    get: (target, property) => {
+      const value = Reflect.get(target, property) as unknown;
+      if (property === 'readContainer') {
+        const read: PhysicalStorageDriver['readContainer'] = async (id, ctx) =>
+          !calm && random() < 0.25 ? jam() : target.readContainer(id, ctx);
+        return read;
+      }
+      if (property === 'mutateContainer') {
+        const mutate: PhysicalStorageDriver['mutateContainer'] = async (id, ctx, mutator) => {
+          if (calm) return target.mutateContainer(id, ctx, mutator);
+          if (random() < 0.15) return jam();
+          let cut = false;
+          const res = await target.mutateContainer(id, ctx, (slots) => {
+            const { mutations, result } = mutator(slots);
+            cut = random() < 0.2;
+            return { mutations: cut ? mutations.slice(0, Math.floor(random() * (mutations.length + 1))) : mutations, result };
+          });
+          return cut ? jam() : res;
+        };
+        return mutate;
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  });
+  const db = open(flaky);
+  await db.provision();
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  await run(db, `MSET ${names.map((n) => `${n} 100`).join(' ')}`);
+  const total = async (from: RedisDatabase) =>
+    (await contents(from, names)).split(' | ').reduce((sum, v) => sum + Number(v.replace(/\D/g, '')), 0);
+
+  for (let round = 0; round < 25; round++) {
+    calm = false;
+    await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        const [from, to] = [names[Math.floor(random() * 6)], names[Math.floor(random() * 6)]];
+        const move = `EVAL "redis.call('DECRBY', KEYS[1], 1) redis.call('INCRBY', KEYS[2], 1) return redis.call('RPUSH', KEYS[3], 'x', 'y')" 3 ${from} ${to} log`;
+        await run(db, move).catch(() => 'jammed for good');
+      })
+    );
+    calm = true;
+    assert.equal(await total(db), 600, `round ${round}`);
+    const live = await contents(db, names);
+    const fresh = open(pool);
+    await fresh.reconstructFromMinecraft();
+    assert.equal(await contents(fresh, names), live, `round ${round}, after a restart`);
+    assert.equal(await run(fresh, 'LLEN log'), await run(db, 'LLEN log'));
+  }
+  assert.ok(jams > 100, `only ${jams} jams`);
+});

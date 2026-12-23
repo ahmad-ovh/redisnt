@@ -229,7 +229,7 @@ export class DatabaseManager {
 
   /**
    * Cold-recovers an existing database region directly from Minecraft chests & barrels
-   * (zero external state needed — reads the `meta-0` manifest + all 14 containers).
+   * (zero external state needed — reads the `meta-0` manifest + all 19 containers).
    */
   async recoverRegion(
     regionIndex: number,

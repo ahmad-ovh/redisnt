@@ -49,7 +49,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       body: 'Every action sends Mineflayer bots walking across the warehouse floor. Ask to save three things at once? All three bots split up, walk around each other, open three different chests, and drop your items in parallel.',
       clip: '/images/onboarding/workers-warehouse',
       clipAlt: 'Steve, Kai and Ari each run to a chest, store an item and come back for more',
-      flow: ['Click Save / Demo', '3 Bots fan out', 'Real lids open & save'],
+      flow: ['Click Save / Show me', '3 Bots fan out', 'Real lids open & save'],
       footnote: 'Every footstep, chest creak, and lid opening is a bot doing the actual work.'
     },
     {
