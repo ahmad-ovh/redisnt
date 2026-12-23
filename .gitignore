@@ -37,3 +37,10 @@ Thumbs.db
 # Promo video generator (renders, frames & extracted Mojang assets stay local)
 video/out/
 video/.cache/
+
+# LinkedIn post drafts and writing rules (private)
+linkedin/
+
+# Conformance runs: downloaded Redis sources and results
+.cache/
+dump.rdb
