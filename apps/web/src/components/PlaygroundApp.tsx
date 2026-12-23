@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildRoomBlueprint,
+  type CapacitySnapshot,
   type CommandTrace,
   type ContainerSnapshot,
   type DatabaseStateSnapshot,
@@ -20,6 +21,7 @@ import {
   Clock,
   DotsThree,
   DownloadSimple,
+  HourglassMedium,
   SpeakerHigh,
   SpeakerSlash,
   Stack,
@@ -27,11 +29,12 @@ import {
 } from '@phosphor-icons/react';
 import { mcAudio } from '@/lib/mcAudio';
 import {
+  ApiError,
   deleteDatabase,
+  downloadExport,
   ENGINE_WS_URL,
   executeCommand,
   fetchSession,
-  getExportUrl,
   inspectContainerPhysical,
   provisionDatabase,
   recoverRegion,
@@ -57,6 +60,11 @@ export function PlaygroundApp() {
   const [runningCmd, setRunningCmd] = useState(false);
   const [reconstructing, setReconstructing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [retryCountdown, setRetryCountdown] = useState(0);
+  const [allowRecovery, setAllowRecovery] = useState(false);
+  const [capacity, setCapacity] = useState<CapacitySnapshot | null>(null);
+  const [checkingCapacity, setCheckingCapacity] = useState(false);
 
   // Calm progressive-disclosure UI state
   const [cameraMode, setCameraMode] = useState<CameraMode>('point_x');
@@ -254,12 +262,36 @@ export function PlaygroundApp() {
     };
   }, []);
 
-  // Load initial anonymous cookie session
+  const refreshSession = useCallback(async () => {
+    setCheckingCapacity(true);
+    try {
+      const res = await fetchSession();
+      setAllowRecovery(Boolean(res.allowRecovery));
+      setCapacity(res.capacity ?? null);
+      if (res.snapshot) {
+        setSnapshot(res.snapshot);
+        setErrorMsg(null);
+        setErrorCode(null);
+        connectWebSocket(res.snapshot.dbId);
+      } else if (res.capacity && !res.capacity.atCapacity && errorCode === 'AT_CAPACITY') {
+        setErrorMsg(null);
+        setErrorCode(null);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingCapacity(false);
+    }
+  }, [connectWebSocket, errorCode]);
+
+  // Load initial anonymous signed-cookie session
   useEffect(() => {
     let mounted = true;
     fetchSession()
       .then((res) => {
         if (!mounted) return;
+        setAllowRecovery(Boolean(res.allowRecovery));
+        setCapacity(res.capacity ?? null);
         if (res.snapshot) {
           setSnapshot(res.snapshot);
           connectWebSocket(res.snapshot.dbId);
@@ -278,6 +310,15 @@ export function PlaygroundApp() {
     };
   }, [connectWebSocket]);
 
+  // Countdown tick for capacity / rate-limit retry UX
+  useEffect(() => {
+    if (retryCountdown <= 0) return;
+    const t = setInterval(() => {
+      setRetryCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [retryCountdown]);
+
   useEffect(() => {
     if (!snapshot) return;
     setCountdown(formatCountdown(snapshot.expiresAt));
@@ -295,18 +336,34 @@ export function PlaygroundApp() {
     if (next) void mcAudio.play('ui_click', { volume: 0.3 });
   };
 
+  const applyApiError = (err: unknown) => {
+    if (err instanceof ApiError) {
+      setErrorMsg(err.message);
+      setErrorCode(err.code);
+      if (err.capacity) setCapacity(err.capacity);
+      if (err.retryAfterSec && err.retryAfterSec > 0) {
+        setRetryCountdown(err.retryAfterSec);
+      }
+      return;
+    }
+    setErrorMsg(err instanceof Error ? err.message : String(err));
+    setErrorCode(null);
+  };
+
   const handleProvision = async () => {
     mcAudio.unlock();
     void mcAudio.play('ui_click', { volume: 0.25 });
     setErrorMsg(null);
+    setErrorCode(null);
     setProvisioning(true);
     try {
       const res = await provisionDatabase();
+      if (res.capacity) setCapacity(res.capacity);
       setSnapshot(res.snapshot);
       setOnboardingOpen(true);
       connectWebSocket(res.dbId);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      applyApiError(err);
     } finally {
       setProvisioning(false);
     }
@@ -316,13 +373,15 @@ export function PlaygroundApp() {
     mcAudio.unlock();
     void mcAudio.play('ui_click', { volume: 0.25 });
     setErrorMsg(null);
+    setErrorCode(null);
     setProvisioning(true);
     try {
       const res = await recoverRegion(0);
+      if (res.capacity) setCapacity(res.capacity);
       setSnapshot(res.snapshot);
       connectWebSocket(res.dbId);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      applyApiError(err);
     } finally {
       setProvisioning(false);
     }
@@ -332,11 +391,12 @@ export function PlaygroundApp() {
     if (!snapshot) return;
     mcAudio.unlock();
     setErrorMsg(null);
+    setErrorCode(null);
     setRunningCmd(true);
     try {
       await executeCommand(snapshot.dbId, cmd);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      applyApiError(err);
     } finally {
       setRunningCmd(false);
     }
@@ -379,15 +439,28 @@ export function PlaygroundApp() {
     if (!snapshot) return;
     setMenuOpen(false);
     setErrorMsg(null);
+    setErrorCode(null);
     try {
-      await deleteDatabase(snapshot.dbId);
+      const res = await deleteDatabase(snapshot.dbId);
+      if (res.capacity) setCapacity(res.capacity);
       wsRef.current?.close();
       setSnapshot(null);
       setSelectedContainerId(null);
       setDialogContainerId(null);
       setDrawerOpen(false);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      applyApiError(err);
+    }
+  };
+
+  const handleDownloadExport = async (format: 'json' | 'resp') => {
+    if (!snapshot) return;
+    setMenuOpen(false);
+    setErrorMsg(null);
+    try {
+      await downloadExport(snapshot.dbId, format);
+    } catch (err) {
+      applyApiError(err);
     }
   };
 
@@ -442,34 +515,71 @@ export function PlaygroundApp() {
             Redis, but it&apos;s Minecraft&apos;s problem now. An actual database stored inside real Minecraft chests and operated by live bots.
           </p>
 
-          {errorMsg && (
+          {(capacity?.atCapacity || errorCode === 'AT_CAPACITY') ? (
+            <div className="mt-6 w-full max-w-md rounded-2xl border border-amber-500/30 bg-[#161310]/85 px-5 py-4 text-left backdrop-blur-md">
+              <div className="flex items-center gap-2 text-sm font-semibold text-amber-200">
+                <HourglassMedium className="h-4 w-4 text-amber-400" weight="duotone" />
+                All warehouses are currently in use
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#b8afa4]">
+                {capacity
+                  ? `All ${capacity.maxDatabases} live warehouses (${capacity.maxWorkers} Minecraft workers) are currently occupied. A slot opens up as soon as another visitor resets or expires.`
+                  : 'All Minecraft worker slots are currently occupied — please retry in a moment.'}
+              </p>
+              <div className="mt-3.5 flex items-center justify-between gap-3">
+                <span className="font-mono text-[11px] text-amber-300/80">
+                  {retryCountdown > 0 ? `Retry suggested in ${retryCountdown}s` : 'Ready to check again'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void refreshSession()}
+                  disabled={checkingCapacity}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-100 transition hover:bg-amber-500/25 disabled:opacity-50"
+                >
+                  <ArrowsClockwise className={`h-3.5 w-3.5 ${checkingCapacity ? 'animate-spin' : ''}`} weight="bold" />
+                  {checkingCapacity ? 'Checking…' : 'Check Availability'}
+                </button>
+              </div>
+            </div>
+          ) : errorMsg ? (
             <div className="mt-5 max-w-md rounded-xl border border-red-500/30 bg-red-950/60 px-4 py-2.5 font-mono text-xs text-red-200">
               {errorMsg}
+              {retryCountdown > 0 && (
+                <span className="ml-2 text-red-300/80">({retryCountdown}s)</span>
+              )}
             </div>
-          )}
+          ) : null}
 
           <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
             <button
               type="button"
               onClick={handleProvision}
-              disabled={provisioning}
-              className="rounded-xl bg-red-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-red-950/50 transition hover:bg-red-400 disabled:opacity-50"
+              disabled={provisioning || Boolean(capacity?.atCapacity)}
+              className="rounded-xl bg-red-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-red-950/50 transition hover:bg-red-400 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {provisioning ? 'Spawning 3 workers…' : 'Build My Database'}
+              {provisioning
+                ? 'Spawning 3 workers…'
+                : capacity?.atCapacity
+                  ? 'All Warehouses Busy'
+                  : 'Build My Database'}
             </button>
 
-            <button
-              type="button"
-              onClick={handleRecoverRegion0}
-              disabled={provisioning}
-              className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-sm font-medium text-[#e7e0d6] backdrop-blur-md transition hover:bg-white/10 disabled:opacity-50"
-            >
-              Recover Region #0
-            </button>
+            {allowRecovery && (
+              <button
+                type="button"
+                onClick={handleRecoverRegion0}
+                disabled={provisioning || Boolean(capacity?.atCapacity)}
+                className="rounded-xl border border-white/12 bg-black/50 px-5 py-3 text-sm font-medium text-[#e7e0d6] backdrop-blur-md transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                Recover Region #0
+              </button>
+            )}
           </div>
 
           <p className="mt-6 rounded-full border border-white/[0.08] bg-black/45 px-3.5 py-1 font-mono text-[11px] text-[#b8afa4] backdrop-blur-sm">
-            3 workers construct your open-wall room live · 24h ephemeral session
+            {capacity
+              ? `${capacity.availableSlots} of ${capacity.maxDatabases} warehouse slots open · 3 live workers · 24h ephemeral session`
+              : '3 workers construct your open-wall room live · 24h ephemeral session'}
           </p>
         </div>
       </main>
@@ -641,23 +751,23 @@ export function PlaygroundApp() {
                 Reconstruct from Minecraft
               </button>
 
-              <a
-                href={getExportUrl(snapshot.dbId, 'json')}
-                onClick={() => setMenuOpen(false)}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[#e7e0d6] transition hover:bg-white/[0.07]"
+              <button
+                type="button"
+                onClick={() => void handleDownloadExport('json')}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#e7e0d6] transition hover:bg-white/[0.07]"
               >
                 <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
                 Export JSON
-              </a>
+              </button>
 
-              <a
-                href={getExportUrl(snapshot.dbId, 'resp')}
-                onClick={() => setMenuOpen(false)}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[#e7e0d6] transition hover:bg-white/[0.07]"
+              <button
+                type="button"
+                onClick={() => void handleDownloadExport('resp')}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[#e7e0d6] transition hover:bg-white/[0.07]"
               >
                 <DownloadSimple className="h-3.5 w-3.5" weight="bold" />
                 Export RESP2
-              </a>
+              </button>
 
               <div className="my-1 border-t border-white/[0.07]" />
 

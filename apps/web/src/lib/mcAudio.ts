@@ -1,5 +1,7 @@
 'use client';
 
+import { loadAssetManifests } from './textures';
+
 type SoundKey =
   | 'chest_open'
   | 'chest_close'
@@ -59,18 +61,10 @@ class MinecraftAudioEngine {
   private async getAvailable(): Promise<Set<string>> {
     if (this.availableSounds) return this.availableSounds;
     if (!this.manifestPromise) {
-      this.manifestPromise = fetch('/mc-assets/manifest.json')
-        .then(async (res) => {
-          if (!res.ok) return new Set<string>();
-          const data = (await res.json()) as { sounds?: string[] };
-          const set = new Set((data.sounds ?? []).map((s) => `/mc-assets/${s}`));
-          this.availableSounds = set;
-          return set;
-        })
-        .catch(() => {
-          this.availableSounds = new Set();
-          return this.availableSounds;
-        });
+      this.manifestPromise = loadAssetManifests().then(({ mcSounds }) => {
+        this.availableSounds = mcSounds;
+        return mcSounds;
+      });
     }
     return this.manifestPromise;
   }
