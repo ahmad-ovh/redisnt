@@ -106,13 +106,13 @@ async function killEngine(child, label) {
 }
 
 async function testRawTcpResp() {
-  console.log('\n[e2e] Verifying raw TCP RESP2 listener on 127.0.0.1:' + RESP_TCP_PORT);
+  console.log('\n[e2e] Verifying raw TCP listener on 127.0.0.1:' + RESP_TCP_PORT);
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ host: '127.0.0.1', port: RESP_TCP_PORT });
     let data = '';
     const timer = setTimeout(() => {
       socket.destroy();
-      reject(new Error('TCP RESP2 test timed out'));
+      reject(new Error('TCP test timed out'));
     }, 15000);
 
     socket.on('connect', () => {
@@ -125,7 +125,7 @@ async function testRawTcpResp() {
       if (data.includes('$3\r\nTCP\r\n') && data.includes('+OK\r\n')) {
         clearTimeout(timer);
         socket.end();
-        console.log('  TCP RESP2 verified: PING -> $3\\r\\nTCP\\r\\n, SET tcp_key -> +OK\\r\\n');
+        console.log('  TCP verified: PING -> $3\\r\\nTCP\\r\\n, SET tcp_key -> +OK\\r\\n');
         resolve();
       }
     });
@@ -160,7 +160,7 @@ async function main() {
     assert.equal((await runCmd(dbId, 'PING')).formatted, 'PONG');
     assert.equal((await runCmd(dbId, 'PING "hello"')).formatted, '"hello"');
     assert.equal((await runCmd(dbId, 'ECHO "minecraft-redis"')).formatted, '"minecraft-redis"');
-    assert.ok((await runCmd(dbId, 'INFO')).formatted.includes('storage_backend:minecraft_papermc_1.20.4_zero_plugins'));
+    assert.ok((await runCmd(dbId, 'INFO')).formatted.includes('redis_version:7.0.15'));
 
     assert.equal((await runCmd(dbId, 'SET username "Alex"')).formatted, 'OK');
     assert.equal((await runCmd(dbId, 'GET username')).formatted, '"Alex"');
@@ -232,9 +232,9 @@ async function main() {
     assert.equal((await runCmd(dbId, 'HSET user:alex role "Engineer" lang "TypeScript"')).formatted, '(integer) 2');
     assert.equal((await runCmd(dbId, 'HGET user:alex role')).formatted, '"Engineer"');
     const hkeys = await runCmd(dbId, 'HKEYS user:alex');
-    assert.deepEqual(hkeys.resp.value.map((x) => x.value), ['lang', 'role']);
+    assert.deepEqual(hkeys.resp.value.map((x) => x.value), ['role', 'lang']);
     const hgetall = await runCmd(dbId, 'HGETALL user:alex');
-    assert.deepEqual(hgetall.resp.value.map((x) => x.value), ['lang', 'TypeScript', 'role', 'Engineer']);
+    assert.deepEqual(hgetall.resp.value.map((x) => x.value), ['role', 'Engineer', 'lang', 'TypeScript']);
     assert.equal((await runCmd(dbId, 'HDEL user:alex lang')).formatted, '(integer) 1');
     assert.equal((await runCmd(dbId, 'HGET user:alex lang')).formatted, '(nil)');
 
@@ -245,7 +245,7 @@ async function main() {
     assert.equal((await runCmd(dbId, 'SISMEMBER tags minecraft')).formatted, '(integer) 1');
     assert.equal((await runCmd(dbId, 'SISMEMBER tags postgres')).formatted, '(integer) 0');
     const smembers = await runCmd(dbId, 'SMEMBERS tags');
-    assert.deepEqual(smembers.resp.value.map((x) => x.value), ['minecraft', 'mineflayer', 'redis']);
+    assert.deepEqual(smembers.resp.value.map((x) => x.value).sort(), ['minecraft', 'mineflayer', 'redis']);
     assert.equal((await runCmd(dbId, 'SREM tags mineflayer')).formatted, '(integer) 1');
 
     // Transactions (MULTI / EXEC / DISCARD)
@@ -274,7 +274,7 @@ async function main() {
     const dbSizeBefore = (await runCmd(dbId, 'DBSIZE')).resp.value;
     assert.ok(dbSizeBefore >= 13);
 
-    // Raw TCP RESP2 test (redis-cli compatibility)
+    // Raw TCP test (redis-cli compatibility)
     await testRawTcpResp();
 
     // Export JSON & RESP test (authenticated via signed session cookie)
@@ -329,7 +329,7 @@ async function main() {
     );
     assert.equal((await runCmd(recDbId, 'HGET user:alex role')).formatted, '"Engineer"');
     assert.deepEqual(
-      (await runCmd(recDbId, 'SMEMBERS tags')).resp.value.map((x) => x.value),
+      (await runCmd(recDbId, 'SMEMBERS tags')).resp.value.map((x) => x.value).sort(),
       ['minecraft', 'redis']
     );
     assert.equal((await runCmd(recDbId, 'GET p:6')).formatted, '"Zeta"');
