@@ -55,10 +55,10 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
     {
       eyebrow: '03 · UNKILLABLE (BY MINECRAFT RULES)',
       title: 'Restart the whole server. Nothing disappears.',
-      body: 'Because the Minecraft world itself holds the real records, we can wipe our backend memory completely — the bots just walk around, open all 14 containers, and rebuild everything straight from the chests.',
+      body: 'Because the Minecraft world itself holds the real records, we can wipe our backend memory completely — the bots just walk around, open all 19 containers, and rebuild everything straight from the chests.',
       clip: '/images/onboarding/cold-recovery',
       clipAlt: 'A glass cube of data goes dark, then Steve opens every chest and it fills up again',
-      flow: ['Backend restarts', 'Bots scan 14 chests', '100% data rebuilt'],
+      flow: ['Backend restarts', 'Bots scan 19 chests', '100% data rebuilt'],
       footnote: 'Tip: click any chest or barrel in 3D anytime to peek directly at the Minecraft slots inside.'
     }
   ],
@@ -84,7 +84,7 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
     {
       eyebrow: '03 · PROVABLE COLD RECONSTRUCTION',
       title: 'In-memory index is disposable. World is truth.',
-      body: 'Pick Reconstruct from Minecraft in the menu (or hard-kill apps/engine) anytime. Workers scan all 14 containers in parallel, read the Filled Map manifest in meta-0, and rebuild every key, collection, overflow book, and TTL directly from Minecraft.',
+      body: 'Pick Reconstruct from Minecraft in the menu (or hard-kill apps/engine) anytime. Workers scan all 19 containers in parallel, read the Filled Map manifest in meta-0, and rebuild every key, collection, overflow book, and TTL directly from Minecraft.',
       clip: '/images/onboarding/cold-recovery',
       clipAlt: 'A glass cube of data goes dark, then Steve opens every chest and it fills up again',
       flow: ['Cold Empty Boot', '14-Container Scan', 'Zero Data Loss'],

@@ -391,6 +391,48 @@ function paintProceduralItem(ctx: CanvasRenderingContext2D, itemName: string): v
       ctx.fillStyle = '#0284c7';
       ctx.fillRect(8, 8, 4, 4);
       break;
+    case 'shulker_box':
+      ctx.fillStyle = '#6b4a6b';
+      ctx.fillRect(2, 2, 12, 12);
+      ctx.fillStyle = '#976797';
+      ctx.fillRect(3, 3, 10, 5);
+      ctx.fillStyle = '#b98ab9';
+      ctx.fillRect(3, 3, 10, 1);
+      ctx.fillStyle = '#3f2a3f';
+      ctx.fillRect(2, 8, 12, 1);
+      ctx.fillStyle = '#855c85';
+      ctx.fillRect(3, 9, 10, 4);
+      ctx.fillStyle = '#523852';
+      ctx.fillRect(2, 8, 3, 2);
+      ctx.fillStyle = '#523852';
+      ctx.fillRect(11, 8, 3, 2);
+      break;
+    case 'experience_bottle':
+      ctx.fillStyle = '#a8815a';
+      ctx.fillRect(6, 1, 4, 3);
+      ctx.fillStyle = '#cfe8d8';
+      ctx.fillRect(4, 5, 8, 9);
+      ctx.fillStyle = '#a3e635';
+      ctx.fillRect(5, 7, 6, 6);
+      ctx.fillStyle = '#ecfccb';
+      ctx.fillRect(6, 8, 2, 2);
+      break;
+    case 'echo_shard':
+      ctx.fillStyle = '#0e3a4a';
+      ctx.fillRect(7, 2, 3, 12);
+      ctx.fillStyle = '#155e75';
+      ctx.fillRect(5, 5, 5, 7);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(7, 4, 1, 6);
+      break;
+    case 'written_book':
+      ctx.fillStyle = '#7c2d12';
+      ctx.fillRect(3, 3, 9, 11);
+      ctx.fillStyle = '#9a3412';
+      ctx.fillRect(4, 4, 7, 8);
+      ctx.fillStyle = '#c084fc';
+      ctx.fillRect(10, 2, 3, 3);
+      break;
     case 'redstone':
       ctx.fillStyle = '#b91c1c';
       ctx.fillRect(4, 5, 8, 7);

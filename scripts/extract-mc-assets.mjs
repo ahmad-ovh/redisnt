@@ -56,7 +56,10 @@ const JAR_TEXTURE_MAP = {
   'items/writable_book.png': 'assets/minecraft/textures/item/writable_book.png',
   'items/filled_map.png': 'assets/minecraft/textures/item/filled_map.png',
   'items/compass.png': 'assets/minecraft/textures/item/compass_16.png',
-  'items/clock.png': 'assets/minecraft/textures/item/clock_00.png'
+  'items/clock.png': 'assets/minecraft/textures/item/clock_00.png',
+  'items/experience_bottle.png': 'assets/minecraft/textures/item/experience_bottle.png',
+  'items/echo_shard.png': 'assets/minecraft/textures/item/echo_shard.png',
+  'items/written_book.png': 'assets/minecraft/textures/item/written_book.png'
 };
 
 const SOUND_MAP = {

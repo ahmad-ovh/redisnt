@@ -4,6 +4,7 @@ import {
   Coins,
   LockKey,
   Play,
+  Queue,
   Shapes,
   Timer,
   TreasureChest,
@@ -81,12 +82,13 @@ const types: Showcase = {
     // Start the list fresh so replaying never fills the chest.
     { say: 'Every kind of Redis data becomes its own Minecraft item.', camera: 'point_x', run: ['DEL quests'] },
     {
-      say: 'Text is paper. Lists are emeralds. Profiles are name tags. Sets are amethyst.',
+      say: 'Text is paper. Lists are emeralds. Profiles are name tags. Sets are amethyst. High scores are bottles.',
       run: [
         'SET motto "never dig straight down"',
         'RPUSH quests "find diamonds" "fight the dragon" "go home"',
         'HSET player:steve job "builder" tool "pickaxe"',
-        'SADD biomes desert jungle taiga'
+        'SADD biomes desert jungle taiga',
+        'ZADD scores 120 steve 95 alex'
       ]
     },
     { say: 'Here is that list. One emerald per item, in order.', open: { key: 'quests' }, holdMs: 4200 }
@@ -191,7 +193,7 @@ const memory: Showcase = {
       run: ['SET hero "steve"', 'HSET player:alex job "miner" pet "wolf"', 'SADD loot sword shield map']
     },
     {
-      say: 'Now its memory is wiped. The only copy left is in the chests, so the bots open all 14.',
+      say: 'Now its memory is wiped. The only copy left is in the chests, so the bots open every one.',
       camera: 'top_down',
       reconstruct: true,
       holdMs: 400
@@ -205,6 +207,34 @@ const memory: Showcase = {
   ]
 };
 
+const queue: Showcase = {
+  id: 'queue',
+  title: 'Run a real job queue',
+  blurb: 'Orders wait in line, three workers share them out',
+  icon: Queue,
+  duration: '24 s',
+  steps: [
+    { say: 'Online shops put orders in a queue. So does this chest.', camera: 'point_x', run: ['DEL orders working finished'], holdMs: 600 },
+    { say: 'Three orders come in.', run: ['RPUSH orders bread sword cake'] },
+    { say: 'One emerald per order, first come, first served.', open: { key: 'orders' }, holdMs: 3400 },
+    {
+      say: 'Three workers grab an order at the same moment.',
+      run: Array.from({ length: 3 }, () => 'LMOVE orders working LEFT RIGHT')
+    },
+    {
+      say: ({ replies }) => `They got ${replies.map((reply) => reply.replace(/"/g, '')).join(', ')}. No order was taken twice.`,
+      holdMs: 3600
+    },
+    {
+      say: 'Finishing an order changes two chests. A script does both, or neither.',
+      run: [
+        `EVAL "redis.call('LREM', KEYS[1], 1, ARGV[1]) return redis.call('ZADD', KEYS[2], 1, ARGV[1])" 2 working finished bread`
+      ]
+    },
+    { say: 'The bread is done. Real job queue software runs on these chests too.', open: { key: 'finished' }, holdMs: 4400 }
+  ]
+};
+
 /** The highlights back to back, for visitors who only press one button. */
 export const GRAND_TOUR: Showcase = {
   id: 'tour',
@@ -215,4 +245,4 @@ export const GRAND_TOUR: Showcase = {
   steps: [...squad.steps, ...types.steps, ...race.steps, ...memory.steps.slice(1)]
 };
 
-export const SHOWCASES: Showcase[] = [memory, squad, types, inside, race, gold, book, fuse];
+export const SHOWCASES: Showcase[] = [memory, queue, squad, types, inside, race, gold, book, fuse];

@@ -95,6 +95,43 @@ export function ItemPixelIcon({ itemName, size = 28, className }: ItemPixelIconP
           <rect x="4" y="4" width="4" height="4" fill="#65a30d" />
         </svg>
       );
+    case 'shulker_box':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" className={className} aria-hidden="true">
+          <rect x="2" y="2" width="12" height="12" fill="#6b4a6b" />
+          <rect x="3" y="3" width="10" height="5" fill="#976797" />
+          <rect x="3" y="3" width="10" height="1" fill="#b98ab9" />
+          <rect x="2" y="8" width="12" height="1" fill="#3f2a3f" />
+          <rect x="3" y="9" width="10" height="4" fill="#855c85" />
+          <rect x="2" y="8" width="3" height="2" fill="#523852" />
+          <rect x="11" y="8" width="3" height="2" fill="#523852" />
+        </svg>
+      );
+    case 'experience_bottle':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" className={className} aria-hidden="true">
+          <rect x="6" y="1" width="4" height="3" fill="#a8815a" />
+          <rect x="4" y="5" width="8" height="9" fill="#cfe8d8" />
+          <rect x="5" y="7" width="6" height="6" fill="#a3e635" />
+          <rect x="6" y="8" width="2" height="2" fill="#ecfccb" />
+        </svg>
+      );
+    case 'echo_shard':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" className={className} aria-hidden="true">
+          <rect x="7" y="2" width="3" height="12" fill="#0e3a4a" />
+          <rect x="5" y="5" width="5" height="7" fill="#155e75" />
+          <rect x="7" y="4" width="1" height="6" fill="#22d3ee" />
+        </svg>
+      );
+    case 'written_book':
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" className={className} aria-hidden="true">
+          <rect x="3" y="3" width="9" height="11" fill="#7c2d12" />
+          <rect x="4" y="4" width="7" height="8" fill="#9a3412" />
+          <rect x="10" y="2" width="3" height="3" fill="#c084fc" />
+        </svg>
+      );
     default:
       return (
         <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" className={className} aria-hidden="true">
