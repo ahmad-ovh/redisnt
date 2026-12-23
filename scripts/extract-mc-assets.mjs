@@ -262,6 +262,10 @@ async function main() {
     console.log(`[mc-assets] Extracted ${manifestOut.sounds.length} official Minecraft .ogg sounds.`);
   }
 
+  // The Vercel build refuses to publish a site with gaps.
+  manifestOut.complete =
+    manifestOut.textures.length === Object.keys(JAR_TEXTURE_MAP).length && manifestOut.sounds.length === Object.keys(SOUND_MAP).length;
+
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifestOut, null, 2) + '\n', 'utf8');
   console.log(`[mc-assets] Complete! Manifest written to ${path.join(OUT_DIR, 'manifest.json')}`);

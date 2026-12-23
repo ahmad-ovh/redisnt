@@ -14,8 +14,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EXPECTED_TEXTURES = 31;
-const EXPECTED_SOUNDS = 13;
 
 const demoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'false' ? 'false' : 'true';
 const env = { ...process.env, NEXT_PUBLIC_DEMO_MODE: demoMode };
@@ -31,8 +29,7 @@ function run(command) {
 function assetsComplete() {
   try {
     const manifestPath = path.join(ROOT, 'apps/web/public/mc-assets/manifest.json');
-    const { textures, sounds } = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    return textures.length === EXPECTED_TEXTURES && sounds.length === EXPECTED_SOUNDS;
+    return JSON.parse(fs.readFileSync(manifestPath, 'utf8')).complete === true;
   } catch {
     return false;
   }
