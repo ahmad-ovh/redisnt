@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://redisnt.ahmad.ovh"><strong>Try it live</strong></a> ·
   <a href="docs/getting-started.md">Quickstart</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
   <a href="docs/commands.md">Commands</a> ·
@@ -26,7 +27,7 @@
 > Kill the Node.js engine, boot it back up with empty RAM, and Steve, Kai & Ari literally walk around the room, open all 14 chests and barrels, and reconstruct 100% of your database directly from the Minecraft world.
 
 <p align="center">
-  <img src="docs/assets/playground-live.png" alt="Redisn't live 3D web playground with Steve, Kai, and Ari standing inside the open-wall Minecraft warehouse" width="100%" />
+  <img src="docs/assets/playground-live.jpg" alt="Redisn't live 3D web playground with Steve, Kai, and Ari standing inside the open-wall Minecraft warehouse" width="100%" />
 </p>
 
 ---
