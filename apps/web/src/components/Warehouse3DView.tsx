@@ -326,7 +326,9 @@ export function Warehouse3DView({
       setHovered(null);
     };
 
-    const onPointerUp = (e: PointerEvent) => {
+    // Must be `click`, not `pointerup`: the inventory <dialog> light-dismisses on pointerup, so
+    // opening it there closes it again within the same left click.
+    const onClick = (e: MouseEvent) => {
       if (ambientRef.current) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
       const cid = findHitContainerId(e.clientX, e.clientY);
@@ -339,7 +341,7 @@ export function Warehouse3DView({
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('click', onClick);
 
     const resizeObserver = new ResizeObserver(() => {
       if (!containerEl) return;
@@ -453,7 +455,7 @@ export function Warehouse3DView({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('click', onClick);
       controls.dispose();
       renderer.dispose();
     };
