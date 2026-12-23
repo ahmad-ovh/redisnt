@@ -95,7 +95,7 @@ class SimClock {
 }
 
 export class SimulatedWorkerPool implements PhysicalStorageDriver {
-  readonly backendLabel = 'simulated_minecraft_1.20.4_demo';
+  readonly backendLabel = 'minecraft_1.20.4_in_browser';
 
   private readonly opts: SimulatedWorkerPoolOptions;
   private readonly locks = new ContainerLockManager();

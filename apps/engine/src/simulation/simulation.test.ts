@@ -72,7 +72,7 @@ test('demo builds a full room, then runs every data type through the real engine
   assert.match(await run('DBSIZE'), /9/);
   await run('DEL a');
   assert.match(await run('EXISTS a'), /0/);
-  assert.match(await run('INFO'), /simulated/);
+  assert.match(await run('INFO'), /in_browser/);
 
   const { containers } = (await engine.session()).snapshot!;
   const bucket = containers.find((c) => c.role === 'bucket' && c.usedSlots > 0)!;
