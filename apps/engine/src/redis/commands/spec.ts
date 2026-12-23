@@ -4,6 +4,7 @@ import type { Keyspace } from '../keyspace.js';
 import type { Session } from '../session.js';
 import { BlockOnKeys } from '../transaction.js';
 import type { ServerState } from '../serverState.js';
+import type { LockMode } from '../../storage/resourceLocks.js';
 
 export type CommandFlag =
   | 'write'
@@ -37,7 +38,12 @@ interface CommandInfo {
 
 /** A command that reads or changes data. It runs inside a transaction and must be synchronous. */
 export interface DataCommand extends CommandInfo {
-  run: (ctx: CommandContext) => RespValue;
+  /** For commands whose flags do not tell whether they write. A wrong guess only costs a restart. */
+  lockMode?: (argv: string[], server: ServerState) => LockMode;
+  run: ((ctx: CommandContext) => RespValue) & {
+    /** Refuses a wrong subcommand or argument count, which MULTI does before it queues a command. */
+    check?: (argv: string[]) => void;
+  };
 }
 
 export class CommandContext {
@@ -55,6 +61,8 @@ export class CommandContext {
       afterCommit: (effect: () => void) => void;
       random: () => number;
       inScript?: boolean;
+      /** Runs another command as part of this one. */
+      call: (command: DataCommand, argv: string[]) => RespValue;
       /** Set when a blocked command runs again: the keys that changed, in the order they were written. */
       wokenBy?: readonly string[];
     }
@@ -77,6 +85,11 @@ export class CommandContext {
 
   get canBlock(): boolean {
     return this.env.canBlock;
+  }
+
+  /** Runs another command in the same transaction. Its errors come back as replies. */
+  call(command: DataCommand, argv: string[]): RespValue {
+    return this.env.call(command, argv);
   }
 
   random(): number {
@@ -127,4 +140,10 @@ export const numKeys = (countAt: number, alsoAt: number[] = []): KeySpec => (arg
   if (!Number.isInteger(count) || count < 0) return alsoAt;
   const listed = Array.from({ length: count }, (_, i) => countAt + 1 + i).filter((i) => i < argv.length);
   return [...alsoAt, ...listed];
+};
+
+/** The key at `argv[1]`, plus the one that follows the last option called `option`. */
+export const withStoreKey = (option: RegExp, optionsAt: number): KeySpec => (argv) => {
+  for (let i = argv.length - 2; i >= optionsAt; i--) if (option.test(argv[i])) return [1, i + 1];
+  return [1];
 };

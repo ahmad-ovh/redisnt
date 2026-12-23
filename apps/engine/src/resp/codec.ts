@@ -14,7 +14,8 @@ export type RespValue =
   | { kind: 'map'; value: Array<[RespValue, RespValue]> }
   | { kind: 'set'; value: RespValue[] }
   | { kind: 'push'; value: RespValue[] }
-  | { kind: 'double'; value: number }
+  /** `text` is for numbers Redis prints with other digits than usual. */
+  | { kind: 'double'; value: number; text?: string }
   | { kind: 'boolean'; value: boolean }
   | { kind: 'bignum'; value: string }
   | { kind: 'verbatim'; value: string };
@@ -34,6 +35,7 @@ export const respBulks = (values: Iterable<string>): RespValue => respArray(Arra
 export const respMap = (value: Array<[RespValue, RespValue]>): RespValue => ({ kind: 'map', value });
 export const respSet = (values: Iterable<string>): RespValue => ({ kind: 'set', value: Array.from(values, respBulk) });
 export const respPush = (value: RespValue[]): RespValue => ({ kind: 'push', value });
+export const respVerbatim = (value: string): RespValue => ({ kind: 'verbatim', value });
 export const respDouble = (value: number): RespValue => ({ kind: 'double', value });
 
 /** Encodes a reply as a byte string (see `redis/bytes.ts`), ready for `socket.write(x, 'latin1')`. */
@@ -44,7 +46,7 @@ export function encodeResp(val: RespValue, version: RespVersion = 2): string {
     case 'simple':
       return `+${val.value}\r\n`;
     case 'error':
-      return `-${val.value.replace(/[\r\n]+/g, ' ')}\r\n`;
+      return `-${val.value.replace(/[\r\n]+$/, '').replace(/[\r\n]/g, ' ')}\r\n`;
     case 'integer':
       return `:${val.value}\r\n`;
     case 'bulk':
@@ -60,7 +62,9 @@ export function encodeResp(val: RespValue, version: RespVersion = 2): string {
     case 'push':
       return list(version === 3 ? '>' : '*', val.value);
     case 'double':
-      return version === 3 ? `,${formatDouble(val.value)}\r\n` : encodeResp(respBulk(formatDouble(val.value)));
+      return version === 3
+        ? `,${val.text ?? formatDouble(val.value)}\r\n`
+        : encodeResp(respBulk(val.text ?? formatDouble(val.value)));
     case 'boolean':
       return version === 3 ? `#${val.value ? 't' : 'f'}\r\n` : `:${val.value ? 1 : 0}\r\n`;
     case 'bignum':

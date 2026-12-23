@@ -1,16 +1,15 @@
 import {
   RESP_OK,
-  RESP_PONG,
   respArray,
   respBulk,
-  respBulks,
   respInt,
   respMap,
   respSimple,
+  respVerbatim,
   type RespValue
 } from '../../resp/codec.js';
 import type { RedisEngine } from '../engine.js';
-import { RedisError, syntaxError, wrongArity } from '../errors.js';
+import { RedisError, syntaxError } from '../errors.js';
 import { int64Arg, intArg } from '../numbers.js';
 import { subscriptionReply } from '../pubsub.js';
 import type { Session } from '../session.js';
@@ -135,9 +134,9 @@ function client(ctx: ConnectionContext): RespValue | null {
       return RESP_OK;
     }
     case 'INFO':
-      return respBulk(`${describeClient(session)}\n`);
+      return respVerbatim(`${describeClient(session)}\n`);
     case 'LIST':
-      return respBulk([...engine.sessions].map((s) => `${describeClient(s)}\n`).join(''));
+      return respVerbatim(listed(args.slice(1), engine).map((s) => `${describeClient(s)}\n`).join(''));
     case 'REPLY': {
       arity(args.length === 2);
       const mode = args[1].toUpperCase();
@@ -163,14 +162,37 @@ function client(ctx: ConnectionContext): RespValue | null {
       return respInt(1);
     }
     case 'NO-EVICT':
-    case 'PAUSE':
-    case 'UNPAUSE':
+      // Nothing is ever evicted here, whichever way this is set.
+      arity(args.length === 2);
+      if (!/^(on|off)$/i.test(args[1])) throw syntaxError();
       return RESP_OK;
     case 'GETREDIR':
       return respInt(-1);
     default:
       throw unknownSubcommand('CLIENT', args[0]);
   }
+}
+
+const CLIENT_TYPES = ['normal', 'pubsub', 'master', 'replica', 'slave'];
+
+function clientType(raw: string): (s: Session) => boolean {
+  const type = raw.toLowerCase();
+  if (!CLIENT_TYPES.includes(type)) throw new RedisError(`ERR Unknown client type '${raw}'`);
+  return (s) => (s.subscriptions > 0 ? 'pubsub' : 'normal') === type;
+}
+
+/** `CLIENT LIST`, optionally with `TYPE type` or `ID id [id ...]`. */
+function listed([option, ...values]: string[], engine: RedisEngine): Session[] {
+  const all = [...engine.sessions];
+  if (option === undefined) return all;
+  if (option.toUpperCase() === 'TYPE' && values.length === 1) return all.filter(clientType(values[0]));
+  if (option.toUpperCase() !== 'ID' || values.length === 0) throw syntaxError();
+  const ids = values.map((raw) => {
+    const id = int64Arg(raw, new RedisError('ERR Invalid client ID'));
+    if (id < 1n) throw new RedisError('ERR Invalid client ID');
+    return id;
+  });
+  return all.filter((s) => ids.includes(BigInt(s.id)));
 }
 
 function killClients({ args, session, engine }: ConnectionContext): RespValue {
@@ -198,14 +220,9 @@ function killClients({ args, session, engine }: ConnectionContext): RespValue {
       case 'ADDR':
         targets = targets.filter((s) => s.address === value);
         break;
-      case 'TYPE': {
-        const type = value.toLowerCase();
-        if (!['normal', 'pubsub', 'master', 'replica', 'slave'].includes(type)) {
-          throw new RedisError(`ERR Unknown client type '${value}'`);
-        }
-        targets = targets.filter((s) => (s.subscriptions > 0 ? 'pubsub' : 'normal') === type);
+      case 'TYPE':
+        targets = targets.filter(clientType(value));
         break;
-      }
       case 'SKIPME': {
         const answer = value.toLowerCase();
         if (answer !== 'yes' && answer !== 'no') throw syntaxError();
@@ -263,17 +280,6 @@ const commands: ConnectionCommand[] = [
   },
   // Inside MULTI, UNWATCH is queued like any command and does nothing: EXEC has already unwatched.
   { name: 'UNWATCH', arity: 1, flags: ['noscript', 'loading', 'stale', 'fast'], run: () => RESP_OK },
-  {
-    name: 'PING',
-    arity: -1,
-    flags: ['fast'],
-    run: ({ args, session }) => {
-      if (args.length > 1) throw wrongArity('ping');
-      if (session.protocol === 2 && session.subscriptions > 0) return respBulks(['pong', args[0] ?? '']);
-      return args.length === 1 ? respBulk(args[0]) : RESP_PONG;
-    }
-  },
-  { name: 'ECHO', arity: 2, flags: ['fast'], run: ({ args }) => respBulk(args[0]) },
   { name: 'HELLO', arity: -1, flags: ['noscript', 'loading', 'stale', 'fast', 'no_multi'], run: hello },
   {
     name: 'AUTH',
@@ -287,15 +293,6 @@ const commands: ConnectionCommand[] = [
         );
       }
       checkPassword(args[0]);
-      return RESP_OK;
-    }
-  },
-  {
-    name: 'SELECT',
-    arity: 2,
-    flags: ['loading', 'stale', 'fast'],
-    run: ({ args }) => {
-      if (intArg(args[0]) !== 0) throw new RedisError('ERR DB index is out of range');
       return RESP_OK;
     }
   },
@@ -349,7 +346,8 @@ const commands: ConnectionCommand[] = [
     name: 'BGSAVE',
     arity: -1,
     flags: ['admin', 'noscript'],
-    run: ({ engine }) => {
+    run: ({ args, engine }) => {
+      if (args.length > 1 || (args.length === 1 && args[0].toUpperCase() !== 'SCHEDULE')) throw syntaxError();
       void engine.save();
       return respSimple('Background saving started');
     }

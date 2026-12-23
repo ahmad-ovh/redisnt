@@ -1,4 +1,4 @@
-import { respBulk, type RespValue } from '../../resp/codec.js';
+import { respVerbatim, type RespValue } from '../../resp/codec.js';
 import { REDIS_VERSION } from './connection.js';
 import type { CommandContext } from './spec.js';
 
@@ -120,7 +120,7 @@ export function info(ctx: CommandContext): RespValue {
   const wanted = ctx.args.map((name) => name.toLowerCase());
   const all = wanted.length === 0 || wanted.some((name) => EVERYTHING.has(name));
   const shown = Object.entries(SECTIONS).filter(([name]) => all || wanted.includes(name.toLowerCase()));
-  return respBulk(
+  return respVerbatim(
     shown
       .map(([name, section]) => {
         const lines = Object.entries(section(ctx)).map(([field, value]) => `${field}:${value}\r\n`);

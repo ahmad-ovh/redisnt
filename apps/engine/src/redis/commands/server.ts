@@ -1,7 +1,9 @@
-import { respArray, respBulk, respBulks, respInt, type RespValue } from '../../resp/codec.js';
+import { RESP_OK, RESP_PONG, respArray, respBulk, respBulks, respInt, type RespValue } from '../../resp/codec.js';
 import { describeCommands } from './commandCommand.js';
 import { config } from './configCommand.js';
 import { info } from './info.js';
+import { RedisError, wrongArity } from '../errors.js';
+import { intArg } from '../numbers.js';
 import type { CommandContext, CommandFlag, DataCommand } from './spec.js';
 import { dispatch } from './subcommands.js';
 
@@ -29,6 +31,17 @@ function time({ now }: CommandContext): RespValue {
   return respBulks([String(Math.floor(now / 1000)), String((now % 1000) * 1000)]);
 }
 
+function ping({ args, session }: CommandContext): RespValue {
+  if (args.length > 1) throw wrongArity('ping');
+  if (session.protocol === 2 && session.subscriptions > 0) return respBulks(['pong', args[0] ?? '']);
+  return args.length === 1 ? respBulk(args[0]) : RESP_PONG;
+}
+
+function select({ args }: CommandContext): RespValue {
+  if (intArg(args[0]) !== 0) throw new RedisError('ERR DB index is out of range');
+  return RESP_OK;
+}
+
 const command = (name: string, arity: number, flags: CommandFlag[], run: DataCommand['run']): DataCommand => ({
   name,
   arity,
@@ -37,6 +50,9 @@ const command = (name: string, arity: number, flags: CommandFlag[], run: DataCom
 });
 
 export const serverCommands: DataCommand[] = [
+  command('PING', -1, ['fast'], ping),
+  command('ECHO', 2, ['fast'], ({ args }) => respBulk(args[0])),
+  command('SELECT', 2, ['loading', 'stale', 'fast'], select),
   command('PUBLISH', 3, ['pubsub', 'loading', 'stale', 'fast'], publish),
   command('PUBSUB', -2, [], pubsub),
   command('TIME', 1, ['loading', 'stale', 'fast'], time),

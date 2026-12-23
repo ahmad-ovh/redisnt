@@ -21,7 +21,7 @@ import type { Directory } from './directory.js';
 import { RedisError, wrongArity } from './errors.js';
 import type { Keyspace } from './keyspace.js';
 import { PubSub } from './pubsub.js';
-import { ScriptCache } from './scripting.js';
+import { ScriptCache, ScriptRunner } from './scripting.js';
 import type { ServerState } from './serverState.js';
 import type { Session } from './session.js';
 import { expectedLocks, TransactionExecutor, type TransactionTrace } from './transaction.js';
@@ -51,6 +51,7 @@ export class RedisEngine implements ServerState {
   readonly runId = Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
   readonly pubsub = new PubSub();
   readonly scripts = new ScriptCache();
+  readonly scriptRunner = new ScriptRunner();
   readonly sessions = new Set<Session>();
   readonly config = new Map(DEFAULT_CONFIG);
   readonly stats = { commands: 0, expired: 0, hits: 0, misses: 0, reconstructions: 0 };
@@ -107,7 +108,11 @@ export class RedisEngine implements ServerState {
       throw error;
     };
     if (!command) return refuse(unknownCommand(argv));
-    if (!arityMatches(command.arity, argv.length)) return refuse(wrongArity(name));
+    if (!arityMatches(command.arity, argv.length)) {
+      if (name !== 'EXEC') return refuse(wrongArity(name));
+      session.endTransaction();
+      throw new RedisError(`EXECABORT Transaction discarded because of: ${wrongArity(name).message.replace('ERR ', '')}`);
+    }
     if (session.protocol === 2 && session.subscriptions > 0 && !ALLOWED_WHILE_SUBSCRIBED.has(name)) {
       throw new RedisError(
         `ERR Can't execute '${name.toLowerCase()}': only (P|S)SUBSCRIBE / (P|S)UNSUBSCRIBE / PING / QUIT / RESET are allowed in this context`
@@ -116,6 +121,12 @@ export class RedisEngine implements ServerState {
 
     if (session.queue && !NEVER_QUEUED.has(name)) {
       if (command.flags.includes('no_multi')) return refuse(new RedisError('ERR Command not allowed inside a transaction'));
+      try {
+        data?.run.check?.(argv);
+      } catch (err) {
+        if (err instanceof RedisError) refuse(err);
+        throw err;
+      }
       session.queue.push(argv);
       return RESP_QUEUED;
     }
@@ -194,7 +205,8 @@ export class RedisEngine implements ServerState {
         new CommandContext(argv, ks, session, this, {
           random: Math.random,
           ...env,
-          afterCommit: (effect) => afterCommit.push(effect)
+          afterCommit: (effect) => afterCommit.push(effect),
+          call: (inner, innerArgv) => this.call(inner, innerArgv, ks, session, afterCommit, { canBlock: false, inScript: true })
         })
       );
     } catch (err) {
@@ -208,7 +220,7 @@ export class RedisEngine implements ServerState {
   private locksFor(commands: Array<[DataCommand, string[]]>): Map<string, LockMode> {
     const request = new Map<string, LockMode>();
     for (const [command, argv] of commands) {
-      const mode = command.flags.includes('write') ? 'exclusive' : 'shared';
+      const mode = command.lockMode?.(argv, this) ?? (command.flags.includes('write') ? 'exclusive' : 'shared');
       const chestsOf = (key: string): string[] => {
         const entry = this.directory.get(key, Date.now());
         const chests = entry ? entry.places.map((p) => p.containerId) : [];
@@ -328,7 +340,8 @@ export function arityMatches(arity: number, argc: number): boolean {
 }
 
 export function unknownCommand(argv: string[]): RedisError {
-  const shown = argv.slice(1).map((a) => `'${a.slice(0, 128)}' `).join('');
-  return new RedisError(`ERR unknown command '${argv[0].slice(0, 128)}', with args beginning with: ${shown.slice(0, 128)}`);
+  let shown = '';
+  for (const arg of argv.slice(1)) if (shown.length < 128) shown += `'${arg.slice(0, 128 - shown.length)}' `;
+  return new RedisError(`ERR unknown command '${argv[0].slice(0, 128)}', with args beginning with: ${shown}`);
 }
 

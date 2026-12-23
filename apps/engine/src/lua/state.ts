@@ -7,7 +7,6 @@ import { createCjsonLibrary } from './lib/cjson.js';
 import { createCmsgpackLibrary } from './lib/cmsgpack.js';
 import { createCoroutineLibrary } from './lib/coroutine.js';
 import { createMathLibrary, RandomSource } from './lib/math.js';
-import { createOsLibrary } from './lib/os.js';
 import { createStringLibrary } from './lib/string.js';
 import { createStructLibrary } from './lib/struct.js';
 import { createTableLibrary } from './lib/table.js';
@@ -41,7 +40,6 @@ export class LuaState {
       table: createTableLibrary(this.vm),
       math: createMathLibrary(this.random),
       coroutine: createCoroutineLibrary(this.vm),
-      os: createOsLibrary(),
       cjson: createCjsonLibrary(),
       cmsgpack: createCmsgpackLibrary(),
       bit: createBitLibrary(),
