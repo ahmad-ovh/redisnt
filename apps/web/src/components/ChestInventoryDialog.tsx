@@ -8,6 +8,8 @@ import { ItemPixelIcon } from './ItemPixelIcon';
 interface ChestInventoryDialogProps {
   container: ContainerSnapshot | null;
   initialSlot?: number | null;
+  /** Narration shown while a showcase is playing. */
+  caption?: string | null;
   onClose: () => void;
   onPhysicalInspect: (containerId: string) => Promise<void>;
 }
@@ -15,6 +17,7 @@ interface ChestInventoryDialogProps {
 export function ChestInventoryDialog({
   container,
   initialSlot = null,
+  caption = null,
   onClose,
   onPhysicalInspect
 }: ChestInventoryDialogProps) {
@@ -103,6 +106,11 @@ export function ChestInventoryDialog({
     >
       {container && (
         <div className="flex flex-col">
+          {caption && (
+            <p className="border-b border-white/[0.08] bg-red-500/15 px-5 py-3 text-base font-medium leading-snug text-[#faf7f2]">
+              {caption}
+            </p>
+          )}
           {/* Header */}
           <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
             <div>

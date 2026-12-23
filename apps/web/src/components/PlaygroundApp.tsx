@@ -41,6 +41,8 @@ import {
   triggerReconstruct
 } from '@/lib/api';
 import { REPO_URL, type EngineSocket } from '@/lib/demo';
+import type { Showcase } from '@/lib/showcases';
+import { useShowcase } from '@/lib/useShowcase';
 import { Warehouse3DView, type CameraMode } from './Warehouse3DView';
 import { ChestInventoryDialog } from './ChestInventoryDialog';
 import { CommandDock, type ExperienceMode } from './CommandDock';
@@ -421,6 +423,30 @@ export function PlaygroundApp() {
     });
   };
 
+  const { progress: showcase, play: playShowcase, stop: stopShowcase } = useShowcase({
+    setCamera: (mode) => {
+      setCameraMode(mode);
+      setCameraResetNonce((n) => n + 1);
+    },
+    showContainer: (target) => {
+      if (target) handleSelectContainer(target.containerId, target.slot);
+      else {
+        setSelectedContainerId(null);
+        setDialogContainerId(null);
+      }
+    },
+    onError: applyApiError
+  });
+
+  const handlePlayShowcase = (next: Showcase) => {
+    if (!snapshot) return;
+    mcAudio.unlock();
+    setErrorMsg(null);
+    setErrorCode(null);
+    setDrawerOpen(false);
+    void playShowcase(snapshot.dbId, next, snapshot.keys);
+  };
+
   const handleReconstruct = async () => {
     if (!snapshot) return;
     setMenuOpen(false);
@@ -438,6 +464,7 @@ export function PlaygroundApp() {
 
   const handleResetDatabase = async () => {
     if (!snapshot) return;
+    stopShowcase();
     setMenuOpen(false);
     setErrorMsg(null);
     setErrorCode(null);
@@ -814,7 +841,7 @@ export function PlaygroundApp() {
       {!onboardingOpen && (
         <CommandDock
           disabled={snapshot.status !== 'ready'}
-          running={runningCmd}
+          running={runningCmd || reconstructing}
           drawerOpen={drawerOpen}
           mode={experienceMode}
           onModeChange={updateExperienceMode}
@@ -822,6 +849,9 @@ export function PlaygroundApp() {
           latestEvent={snapshot.recentEvents[0] ?? null}
           workers={snapshot.workers}
           onExecute={handleExecuteCommand}
+          showcase={showcase}
+          onPlayShowcase={handlePlayShowcase}
+          onStopShowcase={stopShowcase}
         />
       )}
 
@@ -841,6 +871,7 @@ export function PlaygroundApp() {
       <ChestInventoryDialog
         container={activeDialogContainer}
         initialSlot={dialogInitialSlot}
+        caption={showcase?.caption}
         onClose={() => {
           setDialogContainerId(null);
           setDialogInitialSlot(null);

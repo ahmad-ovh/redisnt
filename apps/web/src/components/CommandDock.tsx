@@ -11,6 +11,9 @@ import {
   Terminal,
   X
 } from '@phosphor-icons/react';
+import { GRAND_TOUR, type Showcase } from '@/lib/showcases';
+import type { ShowcaseProgress } from '@/lib/useShowcase';
+import { ShowcaseCaption, ShowcaseMenu } from './ShowcasePanel';
 
 export type ExperienceMode = 'simple' | 'cli';
 
@@ -24,6 +27,9 @@ interface CommandDockProps {
   latestEvent: OperationEvent | null;
   workers: WorkerSnapshot[];
   onExecute: (command: string) => Promise<void>;
+  showcase: ShowcaseProgress | null;
+  onPlayShowcase: (showcase: Showcase) => void;
+  onStopShowcase: () => void;
 }
 
 const CLI_EXAMPLES: Array<{ label: string; desc: string; cmd: string }> = [
@@ -35,13 +41,6 @@ const CLI_EXAMPLES: Array<{ label: string; desc: string; cmd: string }> = [
   { label: 'SADD set', desc: 'Places Amethyst Shards in a Set chest', cmd: 'SADD tags redis minecraft mineflayer' }
 ];
 
-const SIMPLE_ACTIONS: Array<{ label: string; sub: string; cmd: string }> = [
-  { label: 'Watch 3 bots work at once', sub: 'Writes 3 records to 3 chests in parallel', cmd: 'MSET alpha "stored" beta "in" gamma "minecraft"' },
-  { label: 'Add +1 to a counter', sub: 'Stacks real Gold Nuggets inside a chest', cmd: 'INCR clicks' },
-  { label: 'Save a user profile', sub: 'Stores Name Tags inside a wooden Barrel', cmd: 'HSET player:1 name "Steve" role "Builder"' },
-  { label: 'Read a chest back', sub: 'Sends a bot to physically open & read', cmd: 'GET alpha' }
-];
-
 const WORKER_DOT = ['#ef4444', '#10b981', '#f59e0b', '#a855f7'];
 
 function escapeRedisArg(val: string): string {
@@ -49,17 +48,27 @@ function escapeRedisArg(val: string): string {
   return `"${escaped}"`;
 }
 
+/** Keeps very long commands from stretching the log. */
+function shortCommand(command: string): string {
+  return command.length > 90 ? `${command.slice(0, 90)}…` : command;
+}
+
 export function CommandDock({
   disabled,
-  running,
+  running: commandRunning,
   drawerOpen,
   mode,
   onModeChange,
   traces,
   latestEvent,
   workers,
-  onExecute
+  onExecute,
+  showcase,
+  onPlayShowcase,
+  onStopShowcase
 }: CommandDockProps) {
+  const running = commandRunning || showcase !== null;
+
   // CLI mode state
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<string[]>([]);
@@ -110,6 +119,13 @@ export function CommandDock({
     setHistIdx(-1);
     setInput('');
     await onExecute(trimmed);
+  };
+
+  const playShowcase = (next: Showcase) => {
+    setShowExamples(false);
+    setShowHowReal(false);
+    setExpandedHistory(false);
+    onPlayShowcase(next);
   };
 
   const handleSimpleSubmit = async (e: React.FormEvent) => {
@@ -225,30 +241,29 @@ export function CommandDock({
           </div>
         )}
 
-        {/* Progressive-disclosure: Quick actions / Examples menu */}
+        {showcase && <ShowcaseCaption progress={showcase} onStop={onStopShowcase} />}
+
+        {/* Progressive-disclosure: guided demos (plus single commands in CLI mode) */}
         {showExamples && (
-          <div className="hud-glass mb-2 overflow-hidden rounded-xl p-1.5">
-            <div className="px-2.5 py-1 text-[11px] font-medium text-[#9b9286]">
-              {mode === 'simple'
-                ? 'Try a database action'
-                : 'Run a Redis command'}
-            </div>
-            <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
-              {(mode === 'simple' ? SIMPLE_ACTIONS : CLI_EXAMPLES).map((item) => (
-                <button
-                  key={item.cmd}
-                  type="button"
-                  disabled={disabled || running}
-                  onClick={() => void submitCommand(item.cmd)}
-                  className="flex flex-col rounded-lg px-2.5 py-2 text-left transition hover:bg-white/[0.06] disabled:opacity-40"
-                >
-                  <span className="text-xs font-medium text-[#f3efe8]">{item.label}</span>
-                  <span className="text-[11px] text-[#8f867b]">
-                    {'sub' in item ? item.sub : item.desc}
-                  </span>
-                </button>
-              ))}
-            </div>
+          <div className="hud-glass mb-2 max-h-[62vh] overflow-y-auto rounded-xl p-2">
+            <ShowcaseMenu disabled={disabled || running} onPlay={playShowcase} />
+            {mode === 'cli' && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/[0.08] px-1 pt-2">
+                <span className="mr-1 text-[11px] text-[#9b9286]">Or run one command:</span>
+                {CLI_EXAMPLES.map((item) => (
+                  <button
+                    key={item.cmd}
+                    type="button"
+                    title={item.desc}
+                    disabled={disabled || running}
+                    onClick={() => void submitCommand(item.cmd)}
+                    className="rounded-md bg-white/[0.07] px-2 py-1 font-mono text-[11px] text-[#d6cec3] transition hover:bg-white/15 disabled:opacity-40"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -275,7 +290,7 @@ export function CommandDock({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#f3efe8]">
                       <span className="text-[#78716c]">&gt; </span>
-                      {t.rawCommand}
+                      {shortCommand(t.rawCommand)}
                     </span>
                     <span className="shrink-0 text-[10px] text-[#8f867b]">
                       {t.timing.totalMs}ms · {t.workersUsed.length}w
@@ -356,7 +371,7 @@ export function CommandDock({
                       ? 'bg-white/15 text-[#f5f0e8]'
                       : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
                   }`}
-                  title="Try one-click Minecraft database demos"
+                  title="Watch it work, one click at a time"
                 >
                   <Sparkle className="h-3.5 w-3.5" weight="duotone" />
                   <span className="hidden sm:inline">Demos</span>
@@ -435,10 +450,10 @@ export function CommandDock({
                     ? 'bg-white/15 text-[#f5f0e8]'
                     : 'text-[#a8a095] hover:bg-white/[0.07] hover:text-[#f5f0e8]'
                 }`}
-                title="Try example Redis commands"
+                title="Demos and example commands"
               >
                 <Sparkle className="h-3.5 w-3.5" weight="duotone" />
-                <span className="hidden sm:inline">Examples</span>
+                <span className="hidden sm:inline">Demos</span>
               </button>
 
               <button
@@ -465,15 +480,15 @@ export function CommandDock({
           {!latestTrace && !disabled && mode === 'simple' ? (
             <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] bg-black/25 px-4 py-2 text-xs">
               <span className="truncate text-[#a8a095]">
-                Your Minecraft database is live — try watching all 3 bots store data at once:
+                Your database is ready. Want to see what it can do?
               </span>
               <button
                 type="button"
                 disabled={running}
-                onClick={() => void submitCommand('MSET alpha "stored" beta "in" gamma "minecraft"')}
+                onClick={() => playShowcase(GRAND_TOUR)}
                 className="shrink-0 rounded-lg bg-white/12 px-2.5 py-1 text-[11px] font-medium text-[#faf7f2] transition hover:bg-white/20 disabled:opacity-40"
               >
-                Watch 3 bots work
+                Take the full tour
               </button>
             </div>
           ) : latestTrace ? (
@@ -483,8 +498,8 @@ export function CommandDock({
                   {latestTrace.ok ? '✓' : '✕'}
                 </span>
                 {mode === 'simple' && (
-                  <span className="hidden shrink-0 text-[#8f867b] md:inline">
-                    {latestTrace.rawCommand} →
+                  <span className="hidden max-w-[45%] shrink-0 truncate text-[#8f867b] md:inline">
+                    {shortCommand(latestTrace.rawCommand)} →
                   </span>
                 )}
                 <span className="truncate text-[#e7e0d6]">
