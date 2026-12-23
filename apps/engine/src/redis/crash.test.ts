@@ -125,3 +125,29 @@ for (const { name, before, commit, keys } of scenarios) {
     assert.ok(outcomes.old > 0 && outcomes.new > 0, JSON.stringify(outcomes));
   });
 }
+
+test('recovery survives chests that do not open at the first try', async () => {
+  const pool = new SimulatedWorkerPool({ speed: Infinity });
+  const before = open(pool);
+  await before.provision();
+  await run(before, 'MSET a 1 b 2 c 3');
+  const jammed = new Set<string>();
+  const flaky = new Proxy(pool, {
+    get: (target, property) => {
+      const value = Reflect.get(target, property) as unknown;
+      if (property === 'readContainer') {
+        return async (id: string, ctx: Parameters<PhysicalStorageDriver['readContainer']>[1]) => {
+          if (!jammed.has(id)) {
+            jammed.add(id);
+            throw new Error(`Timed out opening ${id}`);
+          }
+          return target.readContainer(id, ctx);
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  });
+  const after = open(flaky);
+  assert.equal((await after.reconstructFromMinecraft()).recoveredKeys, 3);
+  assert.equal(await contents(after, ['a', 'b', 'c']), '"1" | "2" | "3"');
+});

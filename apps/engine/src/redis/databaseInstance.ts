@@ -234,7 +234,7 @@ export class RedisDatabase {
     });
     await Promise.all(
       this.blueprint.containers.map(async (c, idx) => {
-        const res = await this.driver.readContainer(c.id, context(idx));
+        const res = await this.readForRecovery(c.id, (attempt) => context(idx + attempt));
         this.updateContainerCache(res.snapshot);
         chests.set(c.id, res.slots);
       })
@@ -261,6 +261,20 @@ export class RedisDatabase {
     this.broadcastKeys();
     this.setStatus('ready');
     return { recoveredKeys, manifestFound };
+  }
+
+  /** A lid that jams once must not cost the whole recovery, so another bot tries it next. */
+  private async readForRecovery(
+    containerId: string,
+    context: (attempt: number) => PhysicalOpContext
+  ): ReturnType<PhysicalStorageDriver['readContainer']> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.driver.readContainer(containerId, context(attempt));
+      } catch (err) {
+        if (attempt === 2) throw err;
+      }
+    }
   }
 
   /** Completes commits that a crash interrupted, before anything is read from their chests. */
