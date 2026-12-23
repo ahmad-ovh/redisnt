@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/banner.jpg" alt="Redisn't — Open-wall Minecraft database warehouse diorama" width="100%" />
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banners/readme.jpg" />
+    <img src="docs/assets/banners/readme.webp" alt="Steve, Kai and Ari carry items between chests under a Redisn't sign made of red blocks" width="100%" />
+  </picture>
 </p>
 
 <h1 align="center">Redisn't</h1>
