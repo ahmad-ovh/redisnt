@@ -11,6 +11,7 @@ import {
   X
 } from '@phosphor-icons/react';
 import type { ExperienceMode } from './CommandDock';
+import { LoopClip } from './LoopClip';
 
 interface OnboardingOverlayProps {
   open: boolean;
@@ -24,8 +25,9 @@ interface OnboardingSlide {
   eyebrow: string;
   title: string;
   body: string;
-  image: string;
-  imageAlt: string;
+  /** Loop in `public/images/onboarding`, without extension. */
+  clip: string;
+  clipAlt: string;
   flow: [string, string, string];
   footnote: string;
 }
@@ -36,8 +38,8 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       eyebrow: '01 · REAL STORAGE, ZERO TRICKS',
       title: 'Yes, your data actually lives inside those chests.',
       body: 'Normally databases hide your info inside boring invisible servers. Here, every note, counter, or profile you save is stored as a real Minecraft item — Paper, Gold Nuggets, Emeralds, or Name Tags inside wooden Barrels.',
-      image: '/images/onboarding/storage-chests.jpg',
-      imageAlt: '3D render of an open Minecraft chest and barrel holding paper, gold nuggets, emeralds, and name tags',
+      clip: '/images/onboarding/storage-chests',
+      clipAlt: 'Paper, gold, an emerald, a name tag and amethyst drop into a chest and burst out again',
       flow: ['You save data', 'Turned into MC item', 'Placed in Chest / Barrel'],
       footnote: 'Zero Minecraft plugins. Zero hidden SQL or Redis server behind the curtain.'
     },
@@ -45,8 +47,8 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       eyebrow: '02 · LIVE AUTONOMOUS WORKERS',
       title: 'Steve, Kai & Ari are your database engine.',
       body: 'Every action sends Mineflayer bots walking across the warehouse floor. Ask to save three things at once? All three bots split up, walk around each other, open three different chests, and drop your items in parallel.',
-      image: '/images/onboarding/workers-warehouse.jpg',
-      imageAlt: '3D render of three Minecraft workers walking toward separate chests inside an open-wall warehouse',
+      clip: '/images/onboarding/workers-warehouse',
+      clipAlt: 'Steve, Kai and Ari each run to a chest, store an item and come back for more',
       flow: ['Click Save / Demo', '3 Bots fan out', 'Real lids open & save'],
       footnote: 'Every footstep, chest creak, and lid opening is a bot doing the actual work, never a canned animation.'
     },
@@ -54,8 +56,8 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       eyebrow: '03 · UNKILLABLE (BY MINECRAFT RULES)',
       title: 'Restart the whole server. Nothing disappears.',
       body: 'Because the Minecraft world itself holds the real records, we can wipe our backend memory completely — the bots just walk around, open all 14 containers, and rebuild everything straight from the chests.',
-      image: '/images/onboarding/cold-recovery.jpg',
-      imageAlt: '3D render of glowing Minecraft chests reconstructing a wireframe database cube above them',
+      clip: '/images/onboarding/cold-recovery',
+      clipAlt: 'A glass cube of data goes dark, then Steve opens every chest and it fills up again',
       flow: ['Backend restarts', 'Bots scan 14 chests', '100% data rebuilt'],
       footnote: 'Tip: click any chest or barrel in 3D anytime to peek directly at the Minecraft slots inside.'
     }
@@ -65,8 +67,8 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       eyebrow: '01 · RESP2 ON THE WIRE, VANILLA NBT ON DISK',
       title: 'A real Redis engine where Minecraft is the disk.',
       body: 'Real binary-safe RESP2 parser and Redis structures (Strings, Lists, Hashes, Sets, TTLs, MULTI/EXEC) with zero plugins. Strings map to Paper, integers to Gold Nugget stacks, Hashes to Name Tags inside Barrels, and >3 KB values spill into Book & Quill.',
-      image: '/images/onboarding/storage-chests.jpg',
-      imageAlt: '3D render of an open Minecraft chest and barrel holding Redis items',
+      clip: '/images/onboarding/command-to-chest',
+      clipAlt: 'A typed SET command makes Steve drop a piece of paper into a chest',
       flow: ['RESP2 Command', 'FNV-1a Hash Bucket', 'Vanilla 1.20.4 NBT'],
       footnote: 'Run it yourself and standard redis-cli connects straight to it on port 6379.'
     },
@@ -74,8 +76,8 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       eyebrow: '02 · CONCURRENCY & PHYSICAL LOCKING',
       title: 'Per-container mutexes + 3 parallel workers.',
       body: 'Deterministic hash bucketing across bucket-0..5 avoids dual-write index desync. Each chest has an exclusive lock while MSET fans writes across Steve, Kai & Ari simultaneously using collision-free A* WASD walking and two-phase WindowClick transfers.',
-      image: '/images/onboarding/workers-warehouse.jpg',
-      imageAlt: '3D render of three Minecraft workers operating separate containers in parallel',
+      clip: '/images/onboarding/workers-warehouse',
+      clipAlt: 'Steve, Kai and Ari each run to a chest, store an item and come back for more',
       flow: ['MSET k1 v1 k2 v2', 'Per-Chest Mutex', '3x Parallel Bots'],
       footnote: 'Every read (GET, LRANGE, HGETALL) physically opens the Minecraft container — no fake cache.'
     },
@@ -83,8 +85,8 @@ const SLIDES: Record<ExperienceMode, OnboardingSlide[]> = {
       eyebrow: '03 · PROVABLE COLD RECONSTRUCTION',
       title: 'In-memory index is disposable. World is truth.',
       body: 'Pick Reconstruct from Minecraft in the menu (or hard-kill apps/engine) anytime. Workers scan all 14 containers in parallel, read the Filled Map manifest in meta-0, and rebuild every key, collection, overflow book, and TTL directly from Minecraft.',
-      image: '/images/onboarding/cold-recovery.jpg',
-      imageAlt: '3D render of open Minecraft containers reconstructing database state',
+      clip: '/images/onboarding/cold-recovery',
+      clipAlt: 'A glass cube of data goes dark, then Steve opens every chest and it fills up again',
       flow: ['Cold Empty Boot', '14-Container Scan', 'Zero Data Loss'],
       footnote: 'Click any chest or barrel in 3D to inspect raw NBT lore, slots, and Redis metadata.'
     }
@@ -233,13 +235,12 @@ export function OnboardingOverlay({
         ) : activeSlide ? (
           /* STEPS 1..3: Tailored Visual Walkthrough with 3D Renders + Crisp Flow Diagram */
           <div className="flex flex-col">
-            {/* 3D Rendered Hero Frame */}
+            {/* Looping diorama; the next one loads in the background */}
             <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-white/[0.08] bg-[#0c0b0a]">
-              <img
-                src={activeSlide.image}
-                alt={activeSlide.imageAlt}
-                className="h-full w-full object-cover"
-              />
+              <LoopClip src={activeSlide.clip} alt={activeSlide.clipAlt} />
+              {slides?.[slideIdx + 1] && (
+                <video src={`${slides[slideIdx + 1].clip}.mp4`} preload="auto" muted className="hidden" aria-hidden="true" />
+              )}
               {/* Clean crisp vector flow diagram ribbon pinned along bottom of visual */}
               <div className="absolute inset-x-3 bottom-3 flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-[#0e0d0c]/88 px-3 py-2 font-mono text-[11px] text-[#f5f0e8] backdrop-blur-md">
                 <span className="truncate">{activeSlide.flow[0]}</span>
