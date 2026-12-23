@@ -471,7 +471,7 @@ export class RedisDatabase {
   }
 
   /**
-   * Executes a CLI string command (e.g., `SET username "Ahmad"`).
+   * Executes a CLI string command (e.g., `SET username "Alex"`).
    */
   async executeCli(rawCommand: string, clientId = 'default'): Promise<{
     resp: RespValue;

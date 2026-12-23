@@ -154,7 +154,7 @@ test('paces like the recorded real server and keeps bots on walkable tiles', asy
   // The real server took 24.8 s for the same 367 blocks.
   assert.ok(buildMs > 18_000 && buildMs < 32_000, `build took ${buildMs}ms`);
 
-  const { trace } = await engine.command(dbId, 'SET username "Ahmad"');
+  const { trace } = await engine.command(dbId, 'SET username "Alex"');
   const { persistenceMs } = trace.timing;
   assert.ok(persistenceMs > 250 && persistenceMs < 450, JSON.stringify(trace.timing));
   await Promise.all([run('GET username'), run('MSET city Oslo color red visits 41')]);

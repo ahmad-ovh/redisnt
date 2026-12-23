@@ -162,8 +162,8 @@ async function main() {
     assert.equal((await runCmd(dbId, 'ECHO "minecraft-redis"')).formatted, '"minecraft-redis"');
     assert.ok((await runCmd(dbId, 'INFO')).formatted.includes('storage_backend:minecraft_papermc_1.20.4_zero_plugins'));
 
-    assert.equal((await runCmd(dbId, 'SET username "Ahmad"')).formatted, 'OK');
-    assert.equal((await runCmd(dbId, 'GET username')).formatted, '"Ahmad"');
+    assert.equal((await runCmd(dbId, 'SET username "Alex"')).formatted, 'OK');
+    assert.equal((await runCmd(dbId, 'GET username')).formatted, '"Alex"');
 
     // NX / XX semantics
     assert.equal((await runCmd(dbId, 'SET nx_key "first" NX')).formatted, 'OK');
@@ -229,14 +229,14 @@ async function main() {
 
     // Hashes (Name Tags in Barrels!)
     console.log('\n[e2e] Testing Hashes (Name Tags in Barrels)...');
-    assert.equal((await runCmd(dbId, 'HSET user:ahmad role "Engineer" lang "TypeScript"')).formatted, '(integer) 2');
-    assert.equal((await runCmd(dbId, 'HGET user:ahmad role')).formatted, '"Engineer"');
-    const hkeys = await runCmd(dbId, 'HKEYS user:ahmad');
+    assert.equal((await runCmd(dbId, 'HSET user:alex role "Engineer" lang "TypeScript"')).formatted, '(integer) 2');
+    assert.equal((await runCmd(dbId, 'HGET user:alex role')).formatted, '"Engineer"');
+    const hkeys = await runCmd(dbId, 'HKEYS user:alex');
     assert.deepEqual(hkeys.resp.value.map((x) => x.value), ['lang', 'role']);
-    const hgetall = await runCmd(dbId, 'HGETALL user:ahmad');
+    const hgetall = await runCmd(dbId, 'HGETALL user:alex');
     assert.deepEqual(hgetall.resp.value.map((x) => x.value), ['lang', 'TypeScript', 'role', 'Engineer']);
-    assert.equal((await runCmd(dbId, 'HDEL user:ahmad lang')).formatted, '(integer) 1');
-    assert.equal((await runCmd(dbId, 'HGET user:ahmad lang')).formatted, '(nil)');
+    assert.equal((await runCmd(dbId, 'HDEL user:alex lang')).formatted, '(integer) 1');
+    assert.equal((await runCmd(dbId, 'HGET user:alex lang')).formatted, '(nil)');
 
     // Sets (Amethyst Shards)
     console.log('\n[e2e] Testing Sets (Amethyst Shards)...');
@@ -263,10 +263,10 @@ async function main() {
     assert.equal((await runCmd(dbId, 'GET tx:aborted')).formatted, '(nil)');
 
     // Keys / Types / Exists / Del / DBSize
-    assert.equal((await runCmd(dbId, 'TYPE user:ahmad')).formatted, 'hash');
+    assert.equal((await runCmd(dbId, 'TYPE user:alex')).formatted, 'hash');
     assert.equal((await runCmd(dbId, 'TYPE queue')).formatted, 'list');
     assert.equal((await runCmd(dbId, 'TYPE tags')).formatted, 'set');
-    assert.equal((await runCmd(dbId, 'EXISTS username user:ahmad nope')).formatted, '(integer) 2');
+    assert.equal((await runCmd(dbId, 'EXISTS username user:alex nope')).formatted, '(integer) 2');
     assert.equal((await runCmd(dbId, 'DEL nx_key')).formatted, '(integer) 1');
     assert.equal((await runCmd(dbId, 'GET nx_key')).formatted, '(nil)');
     const keysRes = await runCmd(dbId, 'KEYS *');
@@ -283,7 +283,7 @@ async function main() {
     });
     assert.equal(jsonExpRes.status, 200);
     const jsonExp = await jsonExpRes.json();
-    assert.equal(jsonExp.records.username.value, 'Ahmad');
+    assert.equal(jsonExp.records.username.value, 'Alex');
 
     const respExpRes = await fetch(`${ENGINE_URL}/api/databases/${encodeURIComponent(dbId)}/export?format=resp`, {
       headers: { Cookie: sessionCookie }
@@ -317,7 +317,7 @@ async function main() {
     console.log(`[e2e] Recovered dbId=${recDbId} with ${rec.recoveredKeys} keys straight from Minecraft!`);
 
     // Verify EVERY single key & data structure survived full Node.js process restart!
-    assert.equal((await runCmd(recDbId, 'GET username')).formatted, '"Ahmad"');
+    assert.equal((await runCmd(recDbId, 'GET username')).formatted, '"Alex"');
     assert.equal((await runCmd(recDbId, 'GET visits')).formatted, '"2"');
     assert.equal((await runCmd(recDbId, 'GET tcp_key')).formatted, '"tcp_pass"');
     assert.equal((await runCmd(recDbId, 'GET tx:a')).formatted, '"committed"');
@@ -327,7 +327,7 @@ async function main() {
       (await runCmd(recDbId, 'LRANGE queue 0 -1')).resp.value.map((x) => x.value),
       ['b', 'a']
     );
-    assert.equal((await runCmd(recDbId, 'HGET user:ahmad role')).formatted, '"Engineer"');
+    assert.equal((await runCmd(recDbId, 'HGET user:alex role')).formatted, '"Engineer"');
     assert.deepEqual(
       (await runCmd(recDbId, 'SMEMBERS tags')).resp.value.map((x) => x.value),
       ['minecraft', 'redis']

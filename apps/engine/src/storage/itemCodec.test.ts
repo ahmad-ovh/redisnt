@@ -12,7 +12,7 @@ test('encodes and decodes normal string as Paper', () => {
     kind: 'string',
     key: 'username',
     type: 'string',
-    value: 'Ahmad',
+    value: 'Alex',
     exp: null,
     rev: 1
   };

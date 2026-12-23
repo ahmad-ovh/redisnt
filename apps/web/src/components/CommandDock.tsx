@@ -33,11 +33,11 @@ interface CommandDockProps {
 }
 
 const CLI_EXAMPLES: Array<{ label: string; desc: string; cmd: string }> = [
-  { label: 'SET string', desc: 'Stores Paper in a hash-bucket chest', cmd: 'SET username "Ahmad"' },
-  { label: 'MSET (3 workers)', desc: 'Runs all 3 bots in parallel', cmd: 'MSET user:1 Ahmad user:2 Aidan user:3 Lutfil' },
+  { label: 'SET string', desc: 'Stores Paper in a hash-bucket chest', cmd: 'SET username "Alex"' },
+  { label: 'MSET (3 workers)', desc: 'Runs all 3 bots in parallel', cmd: 'MSET user:1 Alex user:2 Sam user:3 Robin' },
   { label: 'INCR counter', desc: 'Adds Gold Nuggets to a stack', cmd: 'INCR visits' },
-  { label: 'LPUSH list', desc: 'Drops Emeralds into a List chest', cmd: 'LPUSH recent_users "ahmad" "aidan" "lutfil"' },
-  { label: 'HSET barrel', desc: 'Stores Name Tags inside a Hash Barrel', cmd: 'HSET user:ahmad role "Engineer" stack "Minecraft"' },
+  { label: 'LPUSH list', desc: 'Drops Emeralds into a List chest', cmd: 'LPUSH recent_users "alex" "sam" "robin"' },
+  { label: 'HSET barrel', desc: 'Stores Name Tags inside a Hash Barrel', cmd: 'HSET user:alex role "Engineer" stack "Minecraft"' },
   { label: 'SADD set', desc: 'Places Amethyst Shards in a Set chest', cmd: 'SADD tags redis minecraft mineflayer' }
 ];
 
@@ -416,7 +416,7 @@ export function CommandDock({
                 placeholder={
                   disabled
                     ? 'Workers are building your warehouse...'
-                    : 'SET username "Ahmad"  (press / to focus)'
+                    : 'SET username "Alex"  (press / to focus)'
                 }
                 aria-label="Redis command input"
                 className="flex-1 bg-transparent font-mono text-sm text-[#f5f0e8] placeholder:text-[#6f675e] focus:outline-none disabled:opacity-50"

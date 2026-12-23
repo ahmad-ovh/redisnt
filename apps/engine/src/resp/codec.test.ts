@@ -18,7 +18,7 @@ test('RESP2 encoder handles all types', () => {
   assert.equal(encodeResp(RESP_OK), '+OK\r\n');
   assert.equal(encodeResp(respError('ERR boom')), '-ERR boom\r\n');
   assert.equal(encodeResp(respInt(42)), ':42\r\n');
-  assert.equal(encodeResp(respBulk('Ahmad')), '$5\r\nAhmad\r\n');
+  assert.equal(encodeResp(respBulk('Alex')), '$4\r\nAlex\r\n');
   assert.equal(encodeResp(RESP_NULL), '$-1\r\n');
   assert.equal(encodeRespCommand(['SET', 'k', 'v']), '*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$1\r\nv\r\n');
 });
@@ -42,7 +42,7 @@ test('RespStreamParser handles chunked frames, pipelining, and inline commands',
 });
 
 test('CLI tokenizer handles quotes and escapes', () => {
-  assert.deepEqual(parseCliCommand('SET user "Ahmad Ali" EX 60'), ['SET', 'user', 'Ahmad Ali', 'EX', '60']);
+  assert.deepEqual(parseCliCommand('SET user "Alex Doe" EX 60'), ['SET', 'user', 'Alex Doe', 'EX', '60']);
   assert.deepEqual(parseCliCommand("HSET profile bio 'Software Engineer'"), [
     'HSET',
     'profile',
