@@ -1,3 +1,4 @@
+import type { RespValue } from '../resp/codec.js';
 /**
  * Redis strings are bytes, not text. Inside the engine every key, value and argument is a
  * "byte string": a JS string whose characters are all in 0..255, one per byte. That keeps
@@ -39,4 +40,15 @@ export function fromUint8(data: Uint8Array): string {
 /** Byte order, which is what Redis uses for lexicographic ranges and tie-breaking. */
 export function compareBytes(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** A reply as JSON can carry it: readable text, and only the numbers JavaScript cannot hold exactly become strings. */
+export function toJson(reply: RespValue): unknown {
+  const { value } = reply;
+  if (typeof value === 'string') return { ...reply, value: toText(value) };
+  if (typeof value === 'bigint') return { ...reply, value: Number.isSafeInteger(Number(value)) ? Number(value) : String(value) };
+  if (typeof value === 'number') return { ...reply, value: Number.isFinite(value) ? value : String(value) };
+  if (!Array.isArray(value)) return reply;
+  // Maps and sets are plain lists, as RESP2 sends them.
+  return { kind: 'array', value: (value as Array<RespValue | [RespValue, RespValue]>).flat().map(toJson) };
 }

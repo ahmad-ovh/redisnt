@@ -1,3 +1,4 @@
+import { toJson } from '../redis/bytes.js';
 import crypto from 'node:crypto';
 import http, { type IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -331,7 +332,7 @@ export function startHttpWsGateway(
       res.json({
         ok: outcome.trace.ok,
         formatted: outcome.trace.formattedResult,
-        resp: outcome.resp,
+        resp: toJson(outcome.resp),
         trace: outcome.trace,
         keys: owned.db.getKeySummaries()
       });
