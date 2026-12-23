@@ -28,7 +28,7 @@ function runScript(ctx: CommandContext, readOnlyCommand: boolean, find: (ctx: Co
     keys: rest.slice(0, Number(count)),
     args: rest.slice(Number(count)),
     isCommand,
-    call: (argv) => {
+    call: (argv, protocol) => {
       const command = DATA_COMMANDS.get(argv[0].toUpperCase());
       if (!command) {
         return respError(
@@ -46,7 +46,7 @@ function runScript(ctx: CommandContext, readOnlyCommand: boolean, find: (ctx: Co
         return respError('ERR Write commands are not allowed from read-only scripts.');
       }
       if (writes) script.hasWritten = true;
-      return ctx.call(command, argv);
+      return ctx.call(command, argv, protocol);
     }
   });
 }

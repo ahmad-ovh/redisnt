@@ -75,7 +75,7 @@ function geoadd(ctx: CommandContext): RespValue {
   for (let i = 0; i < places.length; i += 3) {
     scored.push(String(scoreOf(positionArg(places[i], places[i + 1]))), places[i + 2]);
   }
-  return ctx.call(zadd, ['ZADD', key, ...options, ...scored]);
+  return ctx.call(zadd, ['ZADD', key, ...options, ...scored], ctx.session.protocol);
 }
 
 const perMember =

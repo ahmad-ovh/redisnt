@@ -45,7 +45,7 @@ export interface Script {
 }
 
 /** Runs one Redis command for a script and returns its reply. */
-export type ScriptCall = (argv: string[]) => RespValue;
+export type ScriptCall = (argv: string[], protocol: RespVersion) => RespValue;
 
 export interface ScriptRun {
   keys: string[];
@@ -152,7 +152,7 @@ export class ScriptRunner {
         if (typeof arg === 'number') return formatDouble(arg);
         throw raise('Lua redis lib command arguments must be strings or integers');
       });
-      return toLua(this.current!.call(argv), this.protocol);
+      return toLua(this.current!.call(argv, this.protocol), this.protocol);
     };
     const functions: Record<string, HostCallback> = {
       call: (args) => {

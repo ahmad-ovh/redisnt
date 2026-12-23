@@ -218,7 +218,8 @@ export class RedisEngine implements ServerState {
           random: Math.random,
           ...env,
           afterCommit: (effect) => afterCommit.push(effect),
-          call: (inner, innerArgv) => this.call(inner, innerArgv, ks, session, afterCommit, { canBlock: false, inScript: true })
+          call: (inner, innerArgv, protocol) =>
+            this.call(inner, innerArgv, ks, speaking(session, protocol), afterCommit, { canBlock: false, inScript: true })
         })
       );
     } catch (err) {
@@ -347,6 +348,10 @@ export class RedisEngine implements ServerState {
     }
   }
 }
+
+/** A script chooses its own protocol, whatever its client speaks. */
+const speaking = (session: Session, protocol: Session['protocol']): Session =>
+  session.protocol === protocol ? session : Object.create(session, { protocol: { value: protocol } });
 
 const hexEscape = (ch: string): string => `\\x${ch.charCodeAt(0).toString(16).padStart(2, '0')}`;
 

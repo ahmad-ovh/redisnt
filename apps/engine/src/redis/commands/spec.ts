@@ -1,5 +1,5 @@
 import type { RedisDataType } from '@redisnt/shared';
-import type { RespValue } from '../../resp/codec.js';
+import type { RespValue, RespVersion } from '../../resp/codec.js';
 import type { Keyspace } from '../keyspace.js';
 import type { Session } from '../session.js';
 import { BlockOnKeys } from '../transaction.js';
@@ -62,7 +62,7 @@ export class CommandContext {
       random: () => number;
       inScript?: boolean;
       /** Runs another command as part of this one. */
-      call: (command: DataCommand, argv: string[]) => RespValue;
+      call: (command: DataCommand, argv: string[], protocol: RespVersion) => RespValue;
       /** Set when a blocked command runs again: the keys that changed, in the order they were written. */
       wokenBy?: readonly string[];
     }
@@ -88,8 +88,8 @@ export class CommandContext {
   }
 
   /** Runs another command in the same transaction. Its errors come back as replies. */
-  call(command: DataCommand, argv: string[]): RespValue {
-    return this.env.call(command, argv);
+  call(command: DataCommand, argv: string[], protocol: RespVersion): RespValue {
+    return this.env.call(command, argv, protocol);
   }
 
   random(): number {

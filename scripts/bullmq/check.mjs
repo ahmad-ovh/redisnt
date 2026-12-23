@@ -1,7 +1,7 @@
 /**
  * Runs BullMQ, unmodified, against the engine and checks what a job queue must get right.
  *
- *   cd scripts/bullmq && npm install && node check.mjs [host:port] [jobs]
+ *   cd scripts/bullmq && npm install && node check.mjs [host:port] [jobs] [words in a check's name]
  *
  * Works against real Redis too, which is how the expectations were checked. FLUSHES THE SERVER.
  */
@@ -12,6 +12,7 @@ import Redis from 'ioredis';
 
 const [host, port] = (process.argv[2] ?? '127.0.0.1:6399').split(':');
 const JOBS = Number(process.argv[3] ?? 40);
+const ONLY = process.argv[4] ?? '';
 const PATIENCE_MS = Number(process.env.PATIENCE_MS ?? 20_000);
 const connection = { host, port: Number(port), maxRetriesPerRequest: null };
 
@@ -22,7 +23,10 @@ const track = (resource) => {
   return resource;
 };
 const queue = (name) => track(new Queue(name, { connection }));
-const worker = (name, handler, options = {}) => track(new Worker(name, handler, { connection, ...options }));
+/** Slow storage needs patient locks, or BullMQ takes a job for stalled and hands it out again. */
+const LOCK_MS = Number(process.env.LOCK_MS ?? 30_000);
+const worker = (name, handler, options = {}) =>
+  track(new Worker(name, handler, { connection, lockDuration: LOCK_MS, stalledInterval: LOCK_MS, ...options }));
 
 async function until(what, condition) {
   const deadline = Date.now() + PATIENCE_MS;
@@ -174,7 +178,8 @@ const checks = {
 const admin = new Redis(connection);
 await admin.flushall();
 let failed = 0;
-for (const [name, check] of Object.entries(checks)) {
+const chosen = Object.entries(checks).filter(([name]) => name.includes(ONLY));
+for (const [name, check] of chosen) {
   const started = Date.now();
   try {
     const note = await check();
@@ -185,6 +190,6 @@ for (const [name, check] of Object.entries(checks)) {
   }
   await Promise.race([Promise.all(open.splice(0).map((resource) => resource.close().catch(() => {}))), sleep(5000)]);
 }
-console.log(`${Object.keys(checks).length - failed} of ${Object.keys(checks).length} checks passed`);
+console.log(`${chosen.length - failed} of ${chosen.length} checks passed`);
 await admin.quit();
 process.exit(failed === 0 ? 0 : 1);

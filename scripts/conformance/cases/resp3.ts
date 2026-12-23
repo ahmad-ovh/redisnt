@@ -24,6 +24,20 @@ export default family('resp3', [
   `
   ),
   scenario(
+    'scripts choose their own protocol',
+    `
+    HELLO 3
+    ZADD z 1 a 2.5 b
+    HSET h f v
+    EVAL "return redis.call('ZRANGE', 'z', 0, -1, 'WITHSCORES')" 0
+    EVAL "return redis.call('HGETALL', 'h')" 0
+    EVAL "return redis.call('ZSCORE', 'z', 'b')" 0
+    EVAL "redis.setresp(3) return redis.call('HGETALL', 'h')" 0
+    EVAL "redis.setresp(3) return #redis.call('ZRANGE', 'z', 0, -1, 'WITHSCORES')" 0
+    ZRANGE z 0 -1 WITHSCORES
+  `
+  ),
+  scenario(
     'shapes of data replies',
     `
     HELLO 3
