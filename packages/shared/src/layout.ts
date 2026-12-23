@@ -5,10 +5,10 @@ import type { ContainerSpec, RoomBlockPlan, RoomBlueprint, Vec3 } from './types.
  *
  * Geometry (15 wide X, 11 deep Z, 6 tall Y):
  * - Open wall faces SOUTH (+Z = origin.z + 10) so point_x looks straight in.
- * - North wall (z = +1): 8 Hash-Bucket Chests (B0..B7) for Strings/Integers/Index pointers
- *   arranged cleanly with air headroom and floor zone markers.
+ * - North wall (z = +1): 6 hash-bucket chests for strings, counters and pointers to books
  * - West wall (x = +1): META chest + OVERFLOW chest + 2 LIST chests (L0, L1)
  * - East wall (x = +13): 2 HASH barrels (H0, H1) + 2 SET chests (S0, S1)
+ * - Shelf (y = +3): 2 STREAM barrels, 2 SORTED SET barrels and the JOURNAL barrel
  * - Wide central floor (x = 3..11, z = 3..8) so 3 Mineflayer workers pathfind freely
  *   without body-blocking each other.
  */
@@ -134,39 +134,11 @@ export function buildRoomBlueprint(
     });
   }
 
-  // 4. Containers (all placed at y = oy + 1 with guaranteed air above at oy + 2)
-  // North wall: 8 Hash-Bucket Chests (spaced so no unintended double-chest merges!)
-  // Wait: Minecraft merges adjacent single chests unless spaced by 1 block!
-  // Spacing them on odd/even alternating tiles OR placing 8 chests on alternating X?
-  // With width 15 (interior x=1..13 = 13 tiles):
-  // Let's place 4 buckets at dx = 3, 5, 9, 11 on North wall (dz=1) AND 4 buckets at dx = 3, 5, 9, 11 on an inner rack OR
-  // Even better: North wall has 6 spaced chests (dx = 2, 4, 6, 8, 10, 12 -> 6 buckets? Or alternating chest / trapped_chest!).
-  // WAIT: Regular `chest` and `trapped_chest` NEVER merge with each other, OR spacing by 1 block guarantees 100% single chests!
-  // Spacing by 1 block is cleaner AND visually readable with pillars/signs!
-  // Let's put 6 North buckets (dx = 2, 4, 6, 8, 10, 12 at dz = 1) + 2 South-flank buckets?
-  // Actually 6 + 2 = 8 buckets, OR let's make ROOM_WIDTH = 15 with 6 spaced North buckets + 2 overflow/extra?
-  // Wait: Let's check exact coordinates for 8 spaced buckets!
-  // North wall (dz = 1): dx = 2, 4, 6, 8, 10, 12 (6 buckets: bucket-0..bucket-5)
-  // North-side alcoves or West/East? Wait:
-  // West wall (dx = 1):
-  //   dz = 2: META chest (yellow zone)
-  //   dz = 4: OVERFLOW chest (yellow zone)
-  //   dz = 6: LIST-0 chest (lime zone)
-  //   dz = 8: LIST-1 chest (lime zone)
-  // East wall (dx = 13):
-  //   dz = 2: HASH-0 barrel (orange zone)
-  //   dz = 4: HASH-1 barrel (orange zone)
-  //   dz = 6: SET-0 chest (purple zone)
-  //   dz = 8: SET-1 chest (purple zone)
-  // That gives:
-  //   - 6 Hash-Bucket Chests (bucket-0..bucket-5) -> 6 * 27 = 162 string/integer slots!
-  //   - 1 META chest (manifest + directory pointers)
-  //   - 1 OVERFLOW chest (large Book & Quill values + bucket overflow)
-  //   - 2 LIST chests (L0, L1 -> 54 slots)
-  //   - 2 HASH barrels (H0, H1 -> 54 slots, barrels visually distinct!)
-  //   - 2 SET chests (S0, S1 -> 54 slots)
-  // Every single chest is spaced by >= 1 air block from any other chest -> ZERO accidental double-chest merging!
-
+  // 4. Containers. Floor-standing ones keep an air block between them, because Minecraft merges
+  // neighbouring chests into a double chest:
+  //   North wall: 6 hash-bucket chests (strings and counters)
+  //   West wall:  manifest, overflow books, 2 list chests
+  //   East wall:  2 hash barrels, 2 set chests
   const bucketXs = [2, 4, 6, 8, 10, 12];
   bucketXs.forEach((dx, idx) => {
     const spec: ContainerSpec = {
@@ -243,6 +215,27 @@ export function buildRoomBlueprint(
       containerId: spec.id
     });
   });
+
+  // Upper shelf, two blocks above the floor row and offset between its chests so that every
+  // container keeps a standing tile of its own. Barrels, because they open under anything.
+  const shelf: Array<Omit<ContainerSpec, 'blockKind' | 'pos' | 'standPos'> & { at: [dx: number, dz: number] }> = [
+    { id: 'stream-0', label: 'STREAMS #0', role: 'stream', facing: 'east', zoneColor: '#14b8a6', at: [1, 5] },
+    { id: 'stream-1', label: 'STREAMS #1', role: 'stream', facing: 'east', zoneColor: '#14b8a6', at: [1, 7] },
+    { id: 'zset-0', label: 'SORTED SETS #0', role: 'zset', facing: 'west', zoneColor: '#84cc16', at: [ROOM_WIDTH - 2, 5] },
+    { id: 'zset-1', label: 'SORTED SETS #1', role: 'zset', facing: 'west', zoneColor: '#84cc16', at: [ROOM_WIDTH - 2, 7] },
+    { id: 'journal-0', label: 'JOURNAL', role: 'journal', facing: 'south', zoneColor: '#ef4444', at: [7, 1] }
+  ];
+  for (const { at: [dx, dz], ...item } of shelf) {
+    const step = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[item.facing];
+    const spec: ContainerSpec = {
+      ...item,
+      blockKind: 'barrel',
+      pos: { x: ox + dx, y: oy + 3, z: oz + dz },
+      standPos: { x: ox + dx + step[0], y: oy + 1, z: oz + dz + step[1] }
+    };
+    containers.push(spec);
+    blocks.push({ pos: spec.pos, block: 'barrel', facing: spec.facing, role: 'container', containerId: spec.id });
+  }
 
   // Designated camera position: point_x (framed cleanly through open South wall)
   const pointX = {

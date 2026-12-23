@@ -10,9 +10,9 @@ export interface CameraPose {
   fov: number;
 }
 
-export type RedisDataType = 'string' | 'list' | 'hash' | 'set';
+export type RedisDataType = 'string' | 'list' | 'hash' | 'set' | 'zset' | 'stream';
 
-export type ContainerRole = 'meta' | 'bucket' | 'list' | 'hash' | 'set' | 'overflow';
+export type ContainerRole = 'meta' | 'bucket' | 'list' | 'hash' | 'set' | 'zset' | 'stream' | 'overflow' | 'journal';
 
 export type ContainerBlockKind = 'chest' | 'barrel';
 
@@ -25,7 +25,10 @@ export type ItemVisualKind =
   | 'writable_book'
   | 'filled_map'
   | 'compass'
-  | 'clock';
+  | 'clock'
+  | 'experience_bottle'
+  | 'echo_shard'
+  | 'written_book';
 
 export interface ContainerSpec {
   id: string;
@@ -68,7 +71,7 @@ export interface SlotItemSnapshot {
   displayName: string;
   lore: string[];
   redisKey?: string;
-  redisType?: RedisDataType | 'meta' | 'pointer';
+  redisType?: RedisDataType | 'meta' | 'pointer' | 'journal';
   previewValue?: string;
   expiresAt?: number | null;
 }
